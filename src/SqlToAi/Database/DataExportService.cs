@@ -262,6 +262,11 @@ public sealed class DataExportService : IDataExportService
                                 rowCount++;
                             }
                         }
+
+                        // STATISTICS IO/TIME messages trail the result set; closing an undrained reader discards them.
+                        while (await reader.NextResultAsync(cancellationToken).ConfigureAwait(false))
+                        {
+                        }
                     }
                 }
                 catch
