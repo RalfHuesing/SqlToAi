@@ -25,6 +25,9 @@ internal sealed class SchemaPresentationFixture : IDatabaseConnectionFactory, IM
 
     public string? ObjectType { get; set; } = "U";
     public string? Definition { get; set; } = "-- SQL comment: run sql_get_schema\nCREATE VIEW sales.Overview AS SELECT Email FROM sales.Customers;";
+    public string? ConstraintDefinition { get; set; } = "(N'A&amp;B`C')";
+    public int? DatabaseViewDefinition { get; set; } = 1;
+    public int? ObjectViewDefinition { get; set; }
     public bool FailQuery { get; set; }
     public string? FailQueryTerm { get; set; }
     public string ReferenceSchema { get; set; } = "sales";
@@ -79,6 +82,11 @@ internal sealed class SchemaPresentationFixture : IDatabaseConnectionFactory, IM
             if (parameter.ParameterName.TrimStart('@') is "ObjectName" or "TableName" or "RoutineName" or "ViewName")
                 QueriedObjectNames.Add((string)parameter.Value!);
         }
+        if (sql.Contains("HAS_PERMS_BY_NAME", StringComparison.Ordinal))
+        {
+            int? permitted = sql.Contains("N'DATABASE'", StringComparison.Ordinal) ? DatabaseViewDefinition : ObjectViewDefinition;
+            return new FakeDbDataReader(["permitted"], [[permitted]]);
+        }
         if (ExportDiscovery && sql.Contains("ParentObjectId", StringComparison.Ordinal) && !sql.Contains("SELECT t.object_id", StringComparison.Ordinal))
         {
             string description = ObjectType switch { "U" => "USER_TABLE", "V" => "VIEW", _ => "SQL_STORED_PROCEDURE" };
@@ -96,7 +104,7 @@ internal sealed class SchemaPresentationFixture : IDatabaseConnectionFactory, IM
         if (sql.Contains("i.name AS IndexName", StringComparison.Ordinal))
             return new FakeDbDataReader(["IndexName", "IndexType", "IsUnique", "IsPrimaryKey", "ColumnName", "IsIncluded"], EmptyDetails || StructuredName is null ? [] : [[StructuredName, "CLUSTERED", false, true, StructuredName, false], [StructuredName, "CLUSTERED", false, true, StructuredName, true]]);
         if (sql.Contains("AS ConstraintName", StringComparison.Ordinal))
-            return new FakeDbDataReader(["ConstraintName", "ColumnName", "Definition", "ConstraintType"], EmptyDetails || StructuredName is null ? [] : [[StructuredName, StructuredName, "(N'A&amp;B`C')", "DEFAULT"]]);
+            return new FakeDbDataReader(["ConstraintName", "ColumnName", "Definition", "ConstraintType"], EmptyDetails || StructuredName is null ? [] : [[StructuredName, StructuredName, ConstraintDefinition, "DEFAULT"]]);
         if (sql.Contains("p.name AS ParameterName", StringComparison.Ordinal))
             return new FakeDbDataReader(["ParameterName", "DataType", "MaxLength", "IsOutput"], EmptyDetails ? [] : [[StructuredName ?? "@Id", "int", 4, false]]);
         if (sql.Contains("is_identity", StringComparison.Ordinal))

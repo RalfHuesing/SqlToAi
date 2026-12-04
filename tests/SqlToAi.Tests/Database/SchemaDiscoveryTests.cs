@@ -62,7 +62,8 @@ public sealed class SchemaDiscoveryTests
         Assert.All(result.Value.Where(item => item.Identity.Kind != SchemaObjectKind.Trigger), item => Assert.Null(item.Parent));
         string expectedSearch = "| Schema | Name | Type |\n| --- | --- | --- |\n"
             + string.Concat(Enumerable.Range(1, 100).Select(index => $"| dbo | Table{index:D3} | USER_TABLE |\n"));
-        Assert.Equal(expectedSearch.Replace("\n", Environment.NewLine, StringComparison.Ordinal), before.Value);
+        Assert.Equal(expectedSearch.Replace("\n", Environment.NewLine, StringComparison.Ordinal)
+            + "\n*Result limit of 100 reached; more matches may exist. Narrow the search term or raise max_results.*", before.Value);
         Assert.Equal(before.Value, after.Value);
     }
 
@@ -131,18 +132,28 @@ public sealed class SchemaDiscoveryTests
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData("  ")]
-    public async Task ExportTrigger_UnavailableDefinitionRemainsSuccessful(string? definition)
+    [InlineData(null, null, DetailSchemaRenderer.DdlUnavailableNote)]
+    [InlineData("  ", null, DetailSchemaRenderer.DdlUnavailableNote)]
+    [InlineData(null, 0, DetailSchemaRenderer.DdlNoPermissionNote)]
+    [InlineData("  ", 1, DetailSchemaRenderer.DdlEncryptedNote)]
+    public async Task ExportTrigger_UnavailableDefinitionRemainsSuccessful(string? definition, int? permitted, string note)
     {
         var trigger = new SchemaObject(new SchemaObjectIdentity(301, "sales", "Changed", SchemaObjectKind.Trigger),
             new SchemaObjectIdentity(1, "sales", "Orders", SchemaObjectKind.Table));
-        var factory = new ReaderConnectionFactory(command => command.CommandText.Contains("sys.triggers", StringComparison.Ordinal)
-            ? new FakeDbDataReader(["object_id"], [[301]])
-            : new FakeDbDataReader(["definition"], [[definition]]));
+        var factory = new ReaderConnectionFactory(command =>
+        {
+            if (command.CommandText.Contains("HAS_PERMS_BY_NAME", StringComparison.Ordinal))
+            {
+                Assert.Equal(301, Parameter(command, "DefinitionObjectId"));
+                return new FakeDbDataReader(["permitted"], [[permitted]]);
+            }
+            return command.CommandText.Contains("sys.triggers", StringComparison.Ordinal)
+                ? new FakeDbDataReader(["object_id"], [[301]])
+                : new FakeDbDataReader(["definition"], [[definition]]);
+        });
         var result = await BuildService(factory).GetExportTriggerDefinitionAsync(TestConstants.QualifiedDatabaseName, trigger, TestContext.Current.CancellationToken);
         Assert.True(result.IsSuccess);
-        Assert.Equal("*Definition for trigger `sales.Changed` not available.* *Definition not available — either the object is encrypted, or the configured login lacks VIEW DEFINITION permission on it.*", result.Value);
+        Assert.Equal($"*Definition for trigger `sales.Changed` not available.* {note}", result.Value);
     }
 
     [Fact]
@@ -243,6 +254,30 @@ public sealed class SchemaDiscoveryTests
         Assert.Equal($"No objects found matching 'missing' in database '{TestConstants.QualifiedDatabaseName}'.", result.Value);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public async Task SearchObjects_RejectsNonPositiveMaxResultsBeforeConnecting(int maxResults)
+    {
+        var factory = new ReaderConnectionFactory(_ => throw new InvalidOperationException("Must not query"));
+        var result = await BuildService(factory).SearchObjectsAsync(TestConstants.QualifiedDatabaseName, "KHK", maxResults, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(SqlToAiError.InvalidParameters("max_results must be greater than zero."), result.Error);
+        Assert.Equal(SqlToAiError.InvalidParametersCode, result.Error.Code);
+        Assert.Equal(0, factory.ConnectionCount);
+    }
+
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(3, false)]
+    public async Task SearchObjects_AddsLimitNoteOnlyWhenResultCountReachesMaxResults(int maxResults, bool note)
+    {
+        var factory = new ReaderConnectionFactory(_ => new FakeDbDataReader(["SchemaName", "ObjectName", "TypeDescription"],
+            [["sales", "A", "USER_TABLE"], ["sales", "B", "VIEW"]]));
+        var result = await BuildService(factory).SearchObjectsAsync(TestConstants.QualifiedDatabaseName, "x", maxResults, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(result.IsSuccess);
+        Assert.Equal(note, result.Value.Contains($"*Result limit of {maxResults} reached; more matches may exist.", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task SearchObjects_PreservesQueryFailure()
     {
@@ -253,12 +288,17 @@ public sealed class SchemaDiscoveryTests
 
     [Theory]
     [InlineData("CREATE TRIGGER dbo.Audit ON dbo.Customers AFTER INSERT AS SELECT 1;", "# Trigger Definition: `Audit` (on table `sales.Customers`)\n\n```sql\nCREATE TRIGGER dbo.Audit ON dbo.Customers AFTER INSERT AS SELECT 1;\n```")]
-    [InlineData(null, "*Definition for trigger 'Audit' not available.* *Definition not available — either the object is encrypted, or the configured login lacks VIEW DEFINITION permission on it.*")]
-    [InlineData("  ", "*Definition for trigger 'Audit' not available.* *Definition not available — either the object is encrypted, or the configured login lacks VIEW DEFINITION permission on it.*")]
+    [InlineData(null, "*Definition for trigger 'Audit' not available.* " + DetailSchemaRenderer.DdlUnavailableNote)]
+    [InlineData("  ", "*Definition for trigger 'Audit' not available.* " + DetailSchemaRenderer.DdlUnavailableNote)]
     public async Task GetTriggerDefinition_PreservesCompleteDefinitionAndUnavailableNotes(string? definition, string expected)
     {
         var factory = new ReaderConnectionFactory(command =>
         {
+            if (command.CommandText.Contains("HAS_PERMS_BY_NAME", StringComparison.Ordinal))
+            {
+                Assert.Equal("Audit", Parameter(command, "DefinitionObject"));
+                return new FakeDbDataReader(["permitted"], [[null]]);
+            }
             Assert.Equal("Audit", Parameter(command, "TriggerName"));
             if (command.CommandText.Contains("sys.triggers", StringComparison.Ordinal))
             {

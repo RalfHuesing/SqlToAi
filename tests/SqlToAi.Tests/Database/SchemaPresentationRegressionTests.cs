@@ -70,6 +70,48 @@ public sealed class SchemaPresentationRegressionTests
         Assert.Equal(Lines("# DDL Definition for Stored Procedure/Function: `sales.Routine`\n\n*Discovery:* This routine accepts `2` parameter(s). Run `sql_get_routine_parameters` to view them.\n\n" + DetailSchemaRenderer.DdlUnavailableNote), routine.Value);
     }
 
+    [Theory]
+    [InlineData(null, DetailSchemaRenderer.DdlUnavailableNote)]
+    [InlineData(0, DetailSchemaRenderer.DdlNoPermissionNote)]
+    [InlineData(1, DetailSchemaRenderer.DdlEncryptedNote)]
+    public async Task McpViewAndRoutine_NameTheCauseOfUnavailableDefinitions(int? permitted, string note)
+    {
+        var fixture = new SchemaPresentationFixture { ObjectType = "V", Definition = null, ObjectViewDefinition = permitted };
+        var service = fixture.CreateService();
+        var view = await service.GetSchemaAsync(TestConstants.QualifiedDatabaseName, "sales.Customers", TestContext.Current.CancellationToken);
+        Assert.EndsWith(Lines("## View Definition\n" + note), view.Value);
+        fixture.ObjectType = "P";
+        var routine = await service.GetSchemaAsync(TestConstants.QualifiedDatabaseName, "sales.Routine", TestContext.Current.CancellationToken);
+        Assert.EndsWith(Lines(note), routine.Value);
+    }
+
+    [Theory]
+    [InlineData(0, false, "No visible objects reference 'sales.Customers' in database '")]
+    [InlineData(1, false, "No objects reference 'sales.Customers' in database '")]
+    [InlineData(0, true, "| sales | Overview | OBJECT_OR_COLUMN |")]
+    [InlineData(1, true, "| sales | Overview | OBJECT_OR_COLUMN |")]
+    public async Task McpObjectReferences_FlagPossiblyHiddenReferencesOnlyWithoutDatabaseViewDefinition(int databasePermitted, bool hasRows, string expectedStart)
+    {
+        var fixture = new SchemaPresentationFixture { DatabaseViewDefinition = databasePermitted, EmptyDetails = !hasRows };
+        var refs = await fixture.CreateService().GetObjectReferencesAsync(TestConstants.QualifiedDatabaseName, "sales.Customers", TestContext.Current.CancellationToken);
+        Assert.True(refs.IsSuccess);
+        Assert.Contains(expectedStart, refs.Value);
+        Assert.Equal(databasePermitted == 0, refs.Value.Contains(DetailSchemaRenderer.ReferencesMayBeIncompleteNote, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(null, 0, "n/a (no VIEW DEFINITION)")]
+    [InlineData("  ", 1, "n/a (definition unavailable)")]
+    [InlineData(null, null, "n/a (definition unavailable)")]
+    [InlineData("(1)", 0, "(1)")]
+    public async Task McpConstraints_MarkHiddenDefinitionsInsteadOfEmptyCells(string? definition, int? permitted, string expectedCell)
+    {
+        var fixture = new SchemaPresentationFixture { StructuredName = "DF_One", ConstraintDefinition = definition, ObjectViewDefinition = permitted };
+        var result = await fixture.CreateService().GetSchemaConstraintsAsync(TestConstants.QualifiedDatabaseName, "sales.Customers", TestContext.Current.CancellationToken);
+        Assert.True(result.IsSuccess);
+        Assert.Contains($"| DF_One | DF_One | DEFAULT | {expectedCell} |", result.Value);
+    }
+
     [Fact]
     public async Task McpSchema_PreservesExactFailures()
     {

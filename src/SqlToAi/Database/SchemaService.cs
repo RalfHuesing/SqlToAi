@@ -130,6 +130,11 @@ public sealed class SchemaService : ISchemaService
 
     public async Task<Result<string>> SearchObjectsAsync(string databaseName, string searchTerm, int? maxResults = null, string? objectType = null, CancellationToken cancellationToken = default)
     {
+        if (maxResults is <= 0)
+        {
+            return SqlToAiError.InvalidParameters("max_results must be greater than zero.");
+        }
+
         var targetCheck = await ResolveAndVerifyTargetAsync(databaseName, cancellationToken);
         if (targetCheck.IsFailure)
         {
@@ -157,7 +162,10 @@ public sealed class SchemaService : ISchemaService
                 return $"No objects found matching '{searchTerm}' in database '{target.QualifiedName}'.";
             }
 
-            return MarkdownTableRenderer.Render(["Schema", "Name", "Type"], renderedRows);
+            string table = MarkdownTableRenderer.Render(["Schema", "Name", "Type"], renderedRows);
+            return renderedRows.Count >= limit
+                ? $"{table}\n*Result limit of {limit} reached; more matches may exist. Narrow the search term or raise max_results.*"
+                : table;
         }
         catch (Exception ex)
         {

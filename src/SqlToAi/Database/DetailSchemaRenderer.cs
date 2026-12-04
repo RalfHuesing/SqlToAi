@@ -9,6 +9,38 @@ internal static class DetailSchemaRenderer
     internal const string DdlUnavailableNote =
         "*Definition not available — either the object is encrypted, or the configured login lacks VIEW DEFINITION permission on it.*";
 
+    internal const string DdlNoPermissionNote =
+        "*Definition not available — the configured login lacks VIEW DEFINITION permission on this object.*";
+
+    internal const string DdlEncryptedNote =
+        "*Definition not available — the object is encrypted.*";
+
+    internal const string ReferencesMayBeIncompleteNote =
+        "References may be incomplete: the login lacks database-level VIEW DEFINITION, so referencing objects it cannot see are not listed.";
+
+    private const string ConstraintNoPermissionMarker = "n/a (no VIEW DEFINITION)";
+    private const string ConstraintUnavailableMarker = "n/a (definition unavailable)";
+
+    // A NULL definition means either encryption or missing VIEW DEFINITION; SQL Server returns NULL in both cases.
+    internal static async Task<string> ResolveDdlUnavailableNoteAsync(DbConnection connection, string objectName, int? objectId, CancellationToken cancellationToken)
+    {
+        string idExpression = objectId.HasValue ? "@DefinitionObjectId" : "OBJECT_ID(@DefinitionObject)";
+        int? permitted = await DatabaseCommandExecutor.QueryFirstOrDefaultAsync<int?>(
+            connection,
+            $"DECLARE @id int = {idExpression}; SELECT HAS_PERMS_BY_NAME(QUOTENAME(OBJECT_SCHEMA_NAME(@id)) + N'.' + QUOTENAME(OBJECT_NAME(@id)), N'OBJECT', N'VIEW DEFINITION')",
+                static row => row.GetNullableInt32(0), cancellationToken,
+                parameters: objectId.HasValue
+                    ? new Dictionary<string, object?> { ["DefinitionObjectId"] = new SqlParameterValue(objectId, DbType.Int32) }
+                    : new Dictionary<string, object?> { ["DefinitionObject"] = new SqlParameterValue(objectName, DbType.String) });
+
+        return permitted switch
+        {
+            0 => DdlNoPermissionNote,
+            1 => DdlEncryptedNote,
+            _ => DdlUnavailableNote
+        };
+    }
+
     // Without this check, detail queries on a procedure or function silently return an empty result instead of signalling the wrong object type.
     private static async Task<Result<string>?> ValidateTableOrViewAsync(DbConnection connection, string objectName, CancellationToken cancellationToken)
     {
@@ -201,14 +233,27 @@ internal static class DetailSchemaRenderer
                 ReadConstraintRow, cancellationToken,
                 parameters: new Dictionary<string, object?> { ["TableName"] = new SqlParameterValue(tableName, DbType.String) });
 
+        string? missingDefinitionMarker = null;
+        if (defaultConstraints.Concat(checkConstraints).Any(c => string.IsNullOrWhiteSpace(c.Definition)))
+        {
+            int? permitted = await DatabaseCommandExecutor.QueryFirstOrDefaultAsync<int?>(
+                connection,
+                "SELECT HAS_PERMS_BY_NAME(QUOTENAME(OBJECT_SCHEMA_NAME(OBJECT_ID(@DefinitionObject))) + N'.' + QUOTENAME(OBJECT_NAME(OBJECT_ID(@DefinitionObject))), N'OBJECT', N'VIEW DEFINITION')",
+                    static row => row.GetNullableInt32(0), cancellationToken,
+                    parameters: new Dictionary<string, object?> { ["DefinitionObject"] = new SqlParameterValue(tableName, DbType.String) });
+            missingDefinitionMarker = permitted == 0 ? ConstraintNoPermissionMarker : ConstraintUnavailableMarker;
+        }
+
+        string DefinitionCell(ConstraintRow row) => string.IsNullOrWhiteSpace(row.Definition) ? missingDefinitionMarker! : row.Definition;
+
         var renderedRows = new List<string[]>();
         foreach (var dc in defaultConstraints)
         {
-            renderedRows.Add([context is null ? dc.ConstraintName : OfflineSqlNameFormatter.Text(dc.ConstraintName), context is null ? dc.ColumnName ?? "" : OfflineSqlNameFormatter.Text(dc.ColumnName ?? ""), "DEFAULT", dc.Definition]);
+            renderedRows.Add([context is null ? dc.ConstraintName : OfflineSqlNameFormatter.Text(dc.ConstraintName), context is null ? dc.ColumnName ?? "" : OfflineSqlNameFormatter.Text(dc.ColumnName ?? ""), "DEFAULT", DefinitionCell(dc)]);
         }
         foreach (var cc in checkConstraints)
         {
-            renderedRows.Add([context is null ? cc.ConstraintName : OfflineSqlNameFormatter.Text(cc.ConstraintName), context is null ? cc.ColumnName ?? "" : OfflineSqlNameFormatter.Text(cc.ColumnName ?? ""), "CHECK", cc.Definition]);
+            renderedRows.Add([context is null ? cc.ConstraintName : OfflineSqlNameFormatter.Text(cc.ConstraintName), context is null ? cc.ColumnName ?? "" : OfflineSqlNameFormatter.Text(cc.ColumnName ?? ""), "CHECK", DefinitionCell(cc)]);
         }
 
         if (renderedRows.Count == 0)
@@ -237,7 +282,8 @@ internal static class DetailSchemaRenderer
         }
 
         string? definition = await ReadTriggerDefinitionAsync(connection, triggerName, null, cancellationToken);
-        return RenderTriggerDefinition(triggerName, tableName, definition);
+        string? note = string.IsNullOrWhiteSpace(definition) ? await ResolveDdlUnavailableNoteAsync(connection, triggerName, null, cancellationToken) : null;
+        return RenderTriggerDefinition(triggerName, tableName, definition, note);
     }
 
     public static async Task<Result<string>> GetExportTriggerDefinitionAsync(DbConnection connection, SchemaObject trigger, CancellationToken cancellationToken)
@@ -282,7 +328,8 @@ internal static class DetailSchemaRenderer
         }
 
         string? definition = await ReadTriggerDefinitionAsync(connection, identity.DisplayName, objectId.Value, cancellationToken);
-        return RenderTriggerDefinition(identity.DisplayName, parent.DisplayName, definition, offline: true);
+        string? note = string.IsNullOrWhiteSpace(definition) ? await ResolveDdlUnavailableNoteAsync(connection, identity.DisplayName, objectId.Value, cancellationToken) : null;
+        return RenderTriggerDefinition(identity.DisplayName, parent.DisplayName, definition, note, offline: true);
     }
 
     private static Task<string?> ReadTriggerDefinitionAsync(DbConnection connection, string triggerName, int? objectId, CancellationToken cancellationToken)
@@ -295,12 +342,13 @@ internal static class DetailSchemaRenderer
                     ? new Dictionary<string, object?> { ["ObjectId"] = new SqlParameterValue(objectId, DbType.Int32) }
                     : new Dictionary<string, object?> { ["TriggerName"] = new SqlParameterValue(triggerName, DbType.String) });
 
-    private static string RenderTriggerDefinition(string triggerName, string tableName, string? definition, bool offline = false)
+    private static string RenderTriggerDefinition(string triggerName, string tableName, string? definition, string? unavailableNote, bool offline = false)
     {
         if (string.IsNullOrWhiteSpace(definition))
         {
-            return offline ? $"*Definition for trigger {OfflineSqlNameFormatter.Code(triggerName)} not available.* {DdlUnavailableNote}"
-                : $"*Definition for trigger '{triggerName}' not available.* {DdlUnavailableNote}";
+            unavailableNote ??= DdlUnavailableNote;
+            return offline ? $"*Definition for trigger {OfflineSqlNameFormatter.Code(triggerName)} not available.* {unavailableNote}"
+                : $"*Definition for trigger '{triggerName}' not available.* {unavailableNote}";
         }
 
         return $"# Trigger Definition: {(offline ? OfflineSqlNameFormatter.Code(triggerName) : $"`{triggerName}`")} (on table {(offline ? OfflineSqlNameFormatter.Code(tableName) : $"`{tableName}`")})\n\n```sql\n{definition.Trim()}\n```";
@@ -343,13 +391,22 @@ internal static class DetailSchemaRenderer
             renderedRows.Add([context is null ? r.SchemaName : OfflineSqlNameFormatter.Text(r.SchemaName), context?.ObjectLink(r.SchemaName, r.EntityName, r.EntityName) ?? r.EntityName, r.ClassDescription]);
         }
 
+        // Dependency metadata is filtered by visibility, so a login without VIEW DEFINITION sees an empty or partial list rather than an error.
+        int? databasePermitted = await DatabaseCommandExecutor.QueryFirstOrDefaultAsync<int?>(
+            connection, "SELECT HAS_PERMS_BY_NAME(DB_NAME(), N'DATABASE', N'VIEW DEFINITION')",
+                static row => row.GetNullableInt32(0), cancellationToken);
+        bool mayBeIncomplete = databasePermitted == 0;
+
         if (renderedRows.Count == 0)
         {
-            return context is null ? $"No objects reference '{objectName}' in database '{databaseName}'."
-                : $"No objects reference {OfflineSqlNameFormatter.Code(context.Source.DisplayName)} in database {OfflineSqlNameFormatter.Code(databaseName)}.";
+            string qualifier = mayBeIncomplete ? "visible " : "";
+            string none = context is null ? $"No {qualifier}objects reference '{objectName}' in database '{databaseName}'."
+                : $"No {qualifier}objects reference {OfflineSqlNameFormatter.Code(context.Source.DisplayName)} in database {OfflineSqlNameFormatter.Code(databaseName)}.";
+            return mayBeIncomplete ? $"{none} {ReferencesMayBeIncompleteNote}" : none;
         }
 
-        return $"# Referencing Entities for {(context is null ? $"`{objectName}`" : OfflineSqlNameFormatter.Code(context.Source.DisplayName))}\n\n" + MarkdownTableRenderer.Render(["Schema", "Entity Name", "Type"], renderedRows);
+        string table = $"# Referencing Entities for {(context is null ? $"`{objectName}`" : OfflineSqlNameFormatter.Code(context.Source.DisplayName))}\n\n" + MarkdownTableRenderer.Render(["Schema", "Entity Name", "Type"], renderedRows);
+        return mayBeIncomplete ? $"{table}\n*{ReferencesMayBeIncompleteNote}*" : table;
     }
 
     public static async Task<Result<string>> GetRoutineParametersAsync(DbConnection connection, string routineName, string databaseName, CancellationToken cancellationToken, SchemaRenderingContext? context = null)

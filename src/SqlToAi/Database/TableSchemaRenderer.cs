@@ -257,7 +257,7 @@ internal sealed class TableSchemaRenderer
         }
         else
         {
-            sb.AppendLine(DetailSchemaRenderer.DdlUnavailableNote);
+            sb.AppendLine(await DetailSchemaRenderer.ResolveDdlUnavailableNoteAsync(connection, viewName, null, cancellationToken));
         }
         return sb.ToString();
     }
@@ -293,7 +293,7 @@ internal sealed class TableSchemaRenderer
         }
         else
         {
-            sb.AppendLine(DetailSchemaRenderer.DdlUnavailableNote);
+            sb.AppendLine(await DetailSchemaRenderer.ResolveDdlUnavailableNoteAsync(connection, routineName, null, cancellationToken));
         }
 
         return sb.ToString();

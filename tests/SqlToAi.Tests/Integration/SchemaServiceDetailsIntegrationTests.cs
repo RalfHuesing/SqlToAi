@@ -16,6 +16,24 @@ public sealed class SchemaServiceDetailsIntegrationTests
     }
 
     [Fact]
+    public async Task ResolveDdlUnavailableNoteAsync_ProbesViewDefinitionOnRealServer()
+    {
+        var target = new SqlToAi.Database.DatabaseTargetResolver(_fx.Options).Resolve(_target).Value;
+        await using var connection = _fx.ConnectionFactory.CreateTargetConnection(target, AccessLevel.ReadWrite);
+        await SqlToAi.Database.PrimaryConnection.OpenTargetAsync(connection, target, AccessLevel.ReadWrite, TestContext.Current.CancellationToken);
+
+        string byName = await SqlToAi.Database.DetailSchemaRenderer.ResolveDdlUnavailableNoteAsync(connection, "dbo.FakeProjects", null, TestContext.Current.CancellationToken);
+        int objectId = await SqlToAi.Database.DatabaseCommandExecutor.QueryFirstOrDefaultAsync(
+            connection, "SELECT OBJECT_ID('dbo.FakeProjects')", static row => row.GetInt32(0), TestContext.Current.CancellationToken);
+        string byId = await SqlToAi.Database.DetailSchemaRenderer.ResolveDdlUnavailableNoteAsync(connection, "dbo.FakeProjects", objectId, TestContext.Current.CancellationToken);
+        string missing = await SqlToAi.Database.DetailSchemaRenderer.ResolveDdlUnavailableNoteAsync(connection, "dbo.DoesNotExist", null, TestContext.Current.CancellationToken);
+
+        Assert.NotEqual(SqlToAi.Database.DetailSchemaRenderer.DdlUnavailableNote, byName);
+        Assert.Equal(byName, byId);
+        Assert.Equal(SqlToAi.Database.DetailSchemaRenderer.DdlUnavailableNote, missing);
+    }
+
+    [Fact]
     public async Task GetSchemaForeignKeysAsync_ShouldReturnResult_ForTable()
     {
         var result = await _fx.SchemaService.GetSchemaForeignKeysAsync(_target, "dbo.FakeProjects", TestContext.Current.CancellationToken);
