@@ -33,6 +33,7 @@ internal static class Program
         try
         {
             Log.Logger = BuildLogger(startup.Options.Logging);
+            if (startup.Migration is not null) Log.Information("{MigrationReport}", startup.Migration.Format());
             await using ServiceProvider serviceProvider = BuildServiceProvider(startup.Configuration, startup.Options, startup.RootDirectory);
 
             RootCommand rootCommand = BuildRootCommand(serviceProvider);

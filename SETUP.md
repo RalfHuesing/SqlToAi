@@ -15,7 +15,9 @@ file manually as described below. Keep the package's `LICENSE` and
 
 ## Upgrading from single-server settings
 
-Named-server configuration is a breaking change. Updates preserve the user settings file, but the new version does not load the old single-server schema or migrate it; obsolete sections and environment keys make startup fail with exit code `1`. Before the first new startup, manually move the primary connection settings into `SqlToAi.Servers.<alias>`, move each `MetadataProvider` and `AnonymizationRules` configuration under its owning server, replace the database grant lists and the server credentials (`UserId`, `Password`, `IntegratedSecurity`) with one SQL login per access level under `Logins` and grant the databases in SQL Server, and rename old environment keys to the `SqlToAi__Servers__<alias>__...` form. Keep any chosen query and logging options by carrying them forward manually. Startup never changes the settings file automatically.
+Named-server configuration is a breaking change. Updates preserve the user settings file, but the new version does not load the old single-server schema or convert it; obsolete sections and environment keys make startup fail with exit code `1`. Before the first new startup, manually move the primary connection settings into `SqlToAi.Servers.<alias>`, move each `MetadataProvider` and `AnonymizationRules` configuration under its owning server, and rename old environment keys to the `SqlToAi__Servers__<alias>__...` form. Keep any chosen query and logging options by carrying them forward manually.
+
+Once the file uses named servers, startup migrates it to the current model automatically: it adds missing options with their defaults and removes the database grant lists (`Databases`) and the server credentials (`UserId`, `Password`, `IntegratedSecurity`). A backup `appsettings.json.bak-<yyyyMMddHHmmss>` is written first and the removed keys and grants are reported on stderr and in the application log. Afterwards create one SQL login per access level under `Logins` and grant the databases in SQL Server. The environment-specific file and environment variables are not rewritten; removed keys found there are rejected. Details: [configuration](docs/configuration.md) (section "Settings migration").
 
 This complete minimal example uses a fictional server name, configures no level login, so every database stays denied, and disables both optional providers:
 
@@ -72,15 +74,15 @@ The databases a level can reach are decided by SQL Server permissions of its log
 (a user in the database), not by lists in the settings; targets are still addressed
 as `<alias>/<database>`, such as `primary/DemoDB`. A level without a login and a
 database that no login can access are denied. See
-[SQL Server permissions](docs/security.md#sql-server-permissions). The separate
+[security](docs/security.md) (section "SQL Server permissions"). The separate
 `demo-profile.json` contains fictional local DemoDB credentials as the `ReadWrite`
 login of server alias `test`.
 Copy selected values only for that deliberate local demo; the host never loads
 this profile automatically.
 
 SQL connections require encryption and validate the server certificate by default.
-Existing settings that omit `TrustServerCertificate` now validate certificates;
-startup does not rewrite or migrate them. For a local SQL Server with a
+Settings that omit `TrustServerCertificate` validate certificates; the settings
+migration adds it as `false`. For a local SQL Server with a
 self-signed certificate, deliberately set `Servers.<alias>.TrustServerCertificate` to
 `true` in the user file or process environment. This skips certificate identity
 validation while keeping encryption required. It applies only to that server alias;
@@ -159,10 +161,12 @@ To update, stop/restart your own server session around replacement of package
 files in the installation directory. Settings and existing logs under the separate
 user root are preserved. For older single-server settings, the new named-server
 configuration is a breaking change: manually migrate the old sections, provider
-ownership, database grants and environment keys before the first new startup as
+ownership and environment keys before the first new startup as
 described in [Upgrading from single-server settings](#upgrading-from-single-server-settings).
-Compare the new template and apply desired configuration changes manually;
-startup does not rewrite keys, copy files, or create backups.
+For the current model, startup adds missing options to the base settings file with
+their defaults, removes obsolete grants and server credentials and keeps a
+timestamped backup of the previous file; it never copies other files. Compare the
+new template for changed defaults and apply desired changes manually.
 After replacing ZIP files, reload the MCP server entry or restart the client. For
 MCPB updates, use the client's bundle update/install flow and restart or reload its
 server entry so it launches the new files.
@@ -171,7 +175,7 @@ Older executable-adjacent settings/logs are ignored and left untouched. For an
 upgrade from that layout, manually copy/adapt your old settings to the required
 user path, review credentials/access/logging against the new conservative template,
 and relocate relative metadata SQL files (or use absolute paths). Move old logs
-manually only if wanted. There is no automatic fallback, import, or migration command.
+manually only if wanted. There is no automatic fallback or import.
 
 Treat settings and logs as sensitive. String masking does not cover every type or output;
 tokens are reversible within the running server. Application access checks do not

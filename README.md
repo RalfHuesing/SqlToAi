@@ -40,10 +40,12 @@ the executable yourself, or the MCPB to install the same executable as a client
 launch entry. Both are self-contained and need no separate .NET runtime. Before
 either route can start the server, create `%LOCALAPPDATA%\SqlToAi\appsettings.json`
 manually from the supplied template; bundle installation does not create it.
-Updates preserve the separate user settings and logs, but upgrading from the old
-single-server settings is a breaking change: manually move old sections and
-provider settings under a named server, replace database grants and server credentials with level logins, and rename
-environment keys before the first new startup. There is no automatic migration;
+Updates preserve the separate user settings and logs. At startup the base settings
+file is migrated to the current model: missing options are added with their defaults
+and the removed database grants and server credentials are dropped (a backup is
+written and reported, see [settings migration](docs/configuration.md#settings-migration)).
+Upgrading from the old single-server settings still requires manually moving old
+sections and provider settings under a named server and renaming environment keys;
 follow the [upgrade instructions](SETUP.md#upgrading-from-single-server-settings).
 
 You need the .NET 10 SDK, a reachable SQL Server, and a database login with the

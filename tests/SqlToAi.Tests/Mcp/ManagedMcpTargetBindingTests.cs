@@ -13,7 +13,7 @@ public sealed class ManagedMcpTargetBindingTests
     public async Task ManagedHost_MissingTargetsKeepCatalogCodesAcrossActualStdioBinding()
     {
         using var temp = TestTempDirectory.Create();
-        const string settings = """{"SqlToAi":{"Servers":{"ALPHA":{"Server":"never-contact.invalid","IntegratedSecurity":true}},"Databases":{"ReadOnly":[]}}}""";
+        string settings = SettingsFiles.Complete("never-contact.invalid", "ALPHA");
         string file = temp.CreateFile("user/appsettings.json", settings);
         var environment = StdioClientTransportOptions.GetDefaultEnvironmentVariables();
         environment["DOTNET_ENVIRONMENT"] = "StartupTest";

@@ -227,7 +227,7 @@ public sealed class UserPathTests
         foreach (string file in Directory.EnumerateFiles(AppContext.BaseDirectory))
             File.Copy(file, Path.Combine(install, Path.GetFileName(file)));
         string installSettings = temp.CreateFile("installation/appsettings.json", "deliberately invalid template settings");
-        temp.CreateFile("user/appsettings.json", MinimalSettings);
+        temp.CreateFile("user/appsettings.json", SettingsFiles.Complete());
         using (DenyWrites(install))
         {
             var result = await UserConfigurationTests.RunAsync(temp, root, "query-help", DefaultPaths, install);
@@ -249,7 +249,7 @@ public sealed class UserPathTests
         string root = temp.CreateSubdirectory("user");
         string install = temp.CreateSubdirectory("installation");
         string settings = temp.CreateFile("user/appsettings.json",
-            """{ "SqlToAi": { "Servers": { "test": { "Server": "manual-user-server" } } }, "UnknownUserKey": [1, 2] }""");
+            SettingsFiles.Complete("manual-user-server", "test", root => root["UnknownUserKey"] = new System.Text.Json.Nodes.JsonArray(1, 2)));
         string existingLog = temp.CreateFile("user/log/app/existing.log", "existing diagnostic bytes\r\n");
         string installLog = temp.CreateFile("installation/log/install.log", "installation log bytes\r\n");
         byte[] settingsBefore = await File.ReadAllBytesAsync(settings, TestContext.Current.CancellationToken);

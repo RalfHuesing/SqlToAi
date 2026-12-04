@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using SqlToAi.Configuration;
 using SqlToAi.Tests.TestSupport;
 
@@ -110,7 +111,11 @@ public sealed class UserConfigurationTests
     public void PositiveSchemaBatchLimits_LoadWithoutRewritingSettings(int maxCount, int maxBytes)
     {
         using var temp = TestTempDirectory.Create();
-        string text = $"{{ \"SqlToAi\": {{ \"Servers\": {{ \"primary\": {{ \"Server\": \"localhost\" }} }}, \"SchemaBatch\": {{ \"MaxInputCount\": {maxCount}, \"MaxResponseBytes\": {maxBytes} }} }} }}";
+        string text = SettingsFiles.Complete(customize: root =>
+        {
+            root["SqlToAi"]!["SchemaBatch"]!["MaxInputCount"] = maxCount;
+            root["SqlToAi"]!["SchemaBatch"]!["MaxResponseBytes"] = maxBytes;
+        });
         string path = temp.CreateFile("user-root/appsettings.json", text);
         using var configuration = UserConfiguration.Load(temp.GetPath("user-root"));
         Assert.Equal(maxCount, configuration.Options.SchemaBatch.MaxInputCount);
@@ -127,7 +132,7 @@ public sealed class UserConfigurationTests
     {
         using var temp = TestTempDirectory.Create();
         temp.CreateFile("user-root/appsettings.json",
-            $"{{ \"SqlToAi\": {{ \"Servers\": {{ \"primary\": {{ \"Server\": \"localhost\" }} }}, \"Logging\": {{ \"{sink}\": {{ \"RetainedFileCount\": {count} }} }} }} }}");
+            SettingsFiles.Complete(customize: root => root["SqlToAi"]!["Logging"]![sink]!["RetainedFileCount"] = count));
 
         var result = await RunAsync(temp, temp.GetPath("user-root"), "query-help");
 
@@ -144,8 +149,11 @@ public sealed class UserConfigurationTests
     public async Task InvalidRetention_IsIgnoredWhenFileSinkIsDisabled(string sink, int count)
     {
         using var temp = TestTempDirectory.Create();
-        temp.CreateFile("user-root/appsettings.json",
-            $"{{ \"SqlToAi\": {{ \"Servers\": {{ \"primary\": {{ \"Server\": \"localhost\" }} }}, \"Logging\": {{ \"{sink}\": {{ \"Enabled\": false, \"RetainedFileCount\": {count} }} }} }} }}");
+        temp.CreateFile("user-root/appsettings.json", SettingsFiles.Complete(customize: root =>
+        {
+            root["SqlToAi"]!["Logging"]![sink]!["Enabled"] = false;
+            root["SqlToAi"]!["Logging"]![sink]!["RetainedFileCount"] = count;
+        }));
 
         var result = await RunAsync(temp, temp.GetPath("user-root"), "query-help");
 
@@ -169,7 +177,7 @@ public sealed class UserConfigurationTests
     public async Task ExistingFile_PreservesUnknownKeysDuringRepeatedAndConcurrentLoads()
     {
         using var temp = TestTempDirectory.Create();
-        const string json = """{ "SqlToAi": { "Servers": { "primary": { "Server": "manual" } } }, "UnknownUserKey": [1, 2, 3] }""";
+        string json = SettingsFiles.Complete("manual", customize: root => root["UnknownUserKey"] = new JsonArray(1, 2, 3));
         string file = temp.CreateFile("user-root/appsettings.json", json);
         string root = Path.GetDirectoryName(file)!;
         byte[] before = await File.ReadAllBytesAsync(file, TestContext.Current.CancellationToken);
@@ -188,11 +196,8 @@ public sealed class UserConfigurationTests
     public async Task ExistingFile_UsesEnvironmentPrecedenceThroughServiceBindingWithoutPersistingSecrets()
     {
         using var temp = TestTempDirectory.Create();
-        string file = temp.CreateFile("user-root/appsettings.json", """
-            { "StartupProbe": "base", "SqlToAi": {
-              "Servers": { "test": { "Server": "base-server" } }
-            } }
-            """);
+        string file = temp.CreateFile("user-root/appsettings.json",
+            SettingsFiles.Complete("base-server", "test", root => root["StartupProbe"] = "base"));
         temp.CreateFile("user-root/appsettings.StartupTest.json", """{"StartupProbe":"environment-file","SqlToAi":{"Servers":{"test":{"Server":"environment-file-server"}}}}""");
         byte[] before = await File.ReadAllBytesAsync(file, TestContext.Current.CancellationToken);
         Dictionary<string, string?> environment = new()
@@ -219,7 +224,7 @@ public sealed class UserConfigurationTests
     public async Task ExistingFile_ConcurrentCliStartsPreserveBytesAndUseOnlyIsolatedLogs()
     {
         using var temp = TestTempDirectory.Create();
-        string file = temp.CreateFile("user-root/appsettings.json", """{ "SqlToAi": { "Servers": { "primary": { "Server": "localhost" } } }, "UnknownUserKey": "preserve me" }""");
+        string file = temp.CreateFile("user-root/appsettings.json", SettingsFiles.Complete(customize: root => root["UnknownUserKey"] = "preserve me"));
         byte[] before = await File.ReadAllBytesAsync(file, TestContext.Current.CancellationToken);
         string root = Path.GetDirectoryName(file)!;
         var results = await Task.WhenAll(RunAsync(temp, root, "query-help"), RunAsync(temp, root, "query-help"));
@@ -320,7 +325,7 @@ public sealed class UserConfigurationTests
     {
         using var temp = TestTempDirectory.Create();
         string root = temp.GetPath("user-root");
-        string file = temp.CreateFile("user-root/appsettings.json", MinimalSettings);
+        string file = temp.CreateFile("user-root/appsettings.json", SettingsFiles.Complete());
         byte[] before = await File.ReadAllBytesAsync(file, TestContext.Current.CancellationToken);
         Dictionary<string, string?> environment = new()
         {
@@ -371,7 +376,7 @@ public sealed class UserConfigurationTests
     public async Task DuplicateAliases_InEveryServersOccurrence_FailBeforeSourceMerge(
         string source, string wrapper, string secondAlias)
     {
-        const string firstServer = """ "first":{"Server":"host","Password":"credential-marker"} """;
+        const string firstServer = """ "first":{"Server":"host","Note":"credential-marker"} """;
         string duplicates = """ "a":{"Server":"other"},"$ALIAS":{"IntegratedSecurity":true} """
             .Replace("$ALIAS", secondAlias, StringComparison.Ordinal);
         string template = wrapper switch
@@ -417,7 +422,7 @@ public sealed class UserConfigurationTests
     public async Task FlattenedServersObject_RejectsExactAndCaseDuplicateAliases(string source, string alias)
     {
         string json = """
-            {"sQlToAi:SeRvErS":{"a":{"Server":"host","Password":"credential-marker"},
+            {"sQlToAi:SeRvErS":{"a":{"Server":"host","Note":"credential-marker"},
               "$ALIAS":{"IntegratedSecurity":true}}}
             """.Replace("$ALIAS", alias, StringComparison.Ordinal);
 
@@ -430,22 +435,18 @@ public sealed class UserConfigurationTests
     public async Task FlattenedAliasFields_RejectCaseVariantAliases(string source)
     {
         const string json = """
-            {"SqlToAi:Servers":{"a:Server":"host","A:Password":"credential-marker"}}
+            {"SqlToAi:Servers":{"a:Server":"host","A:Note":"credential-marker"}}
             """;
 
         await AssertRejectedSourceUnchangedAsync(source, json, "Duplicate server alias");
     }
 
     [Fact]
-    public async Task FlattenedFieldsAndUnknownObjects_PreserveSupportedConfigurationPaths()
+    public async Task FlattenedKeysOutsideSqlToAiSection_AreIgnoredAndPreserved()
     {
         using var temp = TestTempDirectory.Create();
-        const string json = """
-            {"SqlToAi:Servers":{"primary:Server":"host","primary:IntegratedSecurity":true},
-             "SqlToAi:SqlServerExtra:Password":"credential-marker",
-             "Unknown":{"SqlToAi:SqlServer:Password":"credential-marker",
-               "SqlToAi:Servers":{"a":{"Server":"ignored"},"A":{"IntegratedSecurity":true}}}}
-            """;
+        string json = SettingsFiles.Complete(customize: root => root["Unknown"] = JsonNode.Parse(
+            """{"SqlToAi:SqlServer:Password":"credential-marker","SqlToAi:Servers":{"a":{"Server":"ignored"},"A":{"IntegratedSecurity":true}}}"""));
         string file = temp.CreateFile("user-root/appsettings.json", json);
 
         var result = await RunAsync(temp, temp.GetPath("user-root"), "query");
@@ -454,6 +455,23 @@ public sealed class UserConfigurationTests
         Assert.Empty(result.Error);
         Assert.Equal("[\"primary\"]", result.Output.Trim());
         Assert.Equal(json, await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("""{"SqlToAi:Servers":{"primary:Server":"host"}}""")]
+    [InlineData("""{"SqlToAi":{"Servers:primary:Server":"host"}}""")]
+    public async Task FlattenedSqlToAiKeysInBaseFile_AreRejectedBecauseMigrationCannotUpdateThem(string json)
+    {
+        using var temp = TestTempDirectory.Create();
+        string file = temp.CreateFile("user-root/appsettings.json", json);
+        string root = temp.GetPath("user-root");
+
+        var result = await RunAsync(temp, root, "query-help");
+
+        AssertFailure(result, root);
+        Assert.Contains("path delimiter", result.Error, StringComparison.Ordinal);
+        Assert.Equal(json, await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
+        Assert.Empty(Directory.EnumerateFiles(temp.DirectoryPath, "*.bak-*", SearchOption.AllDirectories));
     }
 
     [Theory]
@@ -501,7 +519,7 @@ public sealed class UserConfigurationTests
     public async Task CaseVariantAliases_AcrossSourcesRemainValidOverrides()
     {
         using var temp = TestTempDirectory.Create();
-        const string json = """{"SqlToAi":{"Servers":{"TEST":{"Server":"base-host"}}}}""";
+        string json = SettingsFiles.Complete("base-host", "TEST");
         const string environmentJson = """{"sqltoai":{"servers":{"Test":{"Server":"environment-host"}}}}""";
         string file = temp.CreateFile("user-root/appsettings.json", json);
         string environmentFile = temp.CreateFile("user-root/appsettings.StartupTest.json", environmentJson);
