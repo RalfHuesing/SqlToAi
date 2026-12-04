@@ -8,7 +8,7 @@ alwaysApply: true
 ## Contracts and safety
 
 - Preserve the stdio MCP interface and bounded, separately requested schema details. Follow the [architecture](../../docs/architecture.md); inspect consumers and runtime wiring before changing public contracts.
-- For database changes, read the [security contract](../../docs/security.md). Preserve default-deny access, the more restrictive match on overlapping access lists, read-only validation and rollback, and access checks before execution. Do not treat application guards as a substitute for SQL Server permissions.
+- For database changes, read the [security contract](../../docs/security.md). Preserve default-deny access, the more restrictive level when several level logins reach a database, fail-closed discovery, read-only validation and rollback, and access checks before execution. Do not treat application guards as a substitute for SQL Server permissions.
 - Keep anonymization and token resolution consistent across affected execution paths; test both masked output and exempt values. Do not claim protection for data the implementation does not transform.
 - Prefer `Result<T>` at service/tool boundaries; map failures through the existing [error catalog](../../docs/tools.md#error-catalog).
 - Put configurable limits, timeouts and strings in options bound through `IOptions<T>`, not at call sites. Keep option defaults consistent with the main [appsettings.json](../../src/SqlToAi/appsettings.json) template and include each new option there.
@@ -22,7 +22,8 @@ alwaysApply: true
 ## Language and documentation
 
 - Write code identifiers, comments, README, docs and agent instructions in English. The interaction language is set in [AGENTS.md](../../AGENTS.md).
-- Use concise, neutral, verifiable prose. Explain intent, constraints or non-obvious behavior; omit promotional claims, tautological comments and XML summaries.
+- Use concise, neutral, verifiable prose; omit promotional claims.
+- Comment sparingly. Comment only what neither the code nor the [docs](../../docs/README.md) explain: a non-obvious reason, a constraint, a security decision or a workaround. Do not add XML documentation comments (`<summary>`, `<param>`, `<inheritdoc/>`), comments that restate the code, or comments that repeat the docs. Remove such comments in code you change.
 - Update the canonical documentation for changed behavior in the same slice. Update README only when its introduction, setup or examples are affected; link to details instead of copying them. Agent rules contain instructions, docs contain product behavior, and AGENTS.md routes to both.
 - Use repository-relative Markdown links. Remove stale comments, commented-out code and inline author/date/change histories; Git owns history.
 
