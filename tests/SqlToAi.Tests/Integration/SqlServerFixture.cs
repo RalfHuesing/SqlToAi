@@ -114,6 +114,8 @@ public sealed class SqlServerFixture
             .SetBasePath(basePath)
             .AddJsonFile("appsettings.integration.json", optional: false, reloadOnChange: false)
             .AddJsonFile("appsettings.integration.test.json", optional: false, reloadOnChange: false)
+            // Untracked per-machine credentials for the local test server; never committed.
+            .AddJsonFile("appsettings.integration.local.json", optional: true, reloadOnChange: false)
             .AddEnvironmentVariables("SQLTOAI_INTEGRATION_")
             .Build();
     }

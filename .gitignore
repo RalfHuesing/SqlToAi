@@ -42,6 +42,7 @@ Project.assets.json
 # ASP.NET Core
 appsettings.Development.json
 appsettings.Local.json
+appsettings.integration.local.json
 
 # Tooling
 _ReSharper*/
