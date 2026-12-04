@@ -11,7 +11,7 @@ namespace SqlToAi.Mcp;
 public static class SqlMcpToolRegistrations
 {
     /// <summary>
-    /// Builds and returns the collection of all 22 SQL tools, wired to the provided <paramref name="dispatcher"/>.
+    /// Builds and returns the collection of all 23 SQL tools, wired to the provided <paramref name="dispatcher"/>.
     /// </summary>
     public static McpServerPrimitiveCollection<McpServerTool> BuildToolCollection(IToolDispatcher dispatcher)
     {
@@ -105,6 +105,19 @@ public static class SqlMcpToolRegistrations
             {
                 Name = McpConstants.ToolSearchObjects,
                 Description = "Searches for database objects (tables, views, procedures, triggers) by name using LIKE."
+            }));
+
+        tools.Add(McpServerTool.Create(
+            ([Description(McpConstants.RefreshServerDescription)] JsonElement? server = null,
+             CancellationToken ct = default) =>
+                ExecuteAsync(dispatcher, McpConstants.ToolRefresh, new Dictionary<string, object?>(StringComparer.Ordinal)
+                {
+                    [McpConstants.ArgServer] = server
+                }, ct),
+            new McpServerToolCreateOptions
+            {
+                Name = McpConstants.ToolRefresh,
+                Description = McpConstants.RefreshDescription
             }));
     }
 

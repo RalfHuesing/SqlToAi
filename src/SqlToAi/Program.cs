@@ -11,6 +11,7 @@ using SqlToAi.Anonymization;
 using SqlToAi.Cli;
 using SqlToAi.Configuration;
 using SqlToAi.Database;
+using SqlToAi.Domain;
 using SqlToAi.Mcp;
 using SqlToAi.Metadata;
 using SqlToAi.Security;
@@ -191,7 +192,10 @@ internal static class Program
         // Anonymization
         services.AddSingleton<ITokenVault, TokenVault>();
         services.AddSingleton<IAnonymizer, Anonymizer>();
-        services.AddSingleton<IAnonymizationRuleProvider, AnonymizationRuleProvider>();
+        services.AddSingleton<AnonymizationRuleProvider>();
+        services.AddSingleton<IAnonymizationRuleProvider>(sp => sp.GetRequiredService<AnonymizationRuleProvider>());
+        services.AddSingleton<IRefreshableCache>(sp => sp.GetRequiredService<AnonymizationRuleProvider>());
+        services.AddSingleton<ICacheRefreshService, CacheRefreshService>();
         services.AddSingleton<IAnonymizationPolicyResolver, AnonymizationPolicyResolver>();
         services.AddSingleton<IQueryTokenResolver, QueryTokenResolver>();
         services.AddSingleton<AnonymizationDependencies>(sp => new AnonymizationDependencies(

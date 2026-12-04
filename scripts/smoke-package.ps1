@@ -217,11 +217,11 @@ try {
             'sql_get_schema', 'sql_export_schema', 'sql_get_schema_foreign_keys', 'sql_get_schema_indexes', 'sql_get_schema_constraints',
             'sql_get_trigger_definition', 'sql_get_object_references', 'sql_get_routine_parameters',
             'sql_execute_query', 'sql_export_data', 'sql_execute_file', 'sql_compare_queries', 'sql_measure_performance',
-            'sql_benchmark_optimization', 'sql_suggest_indexes'
+            'sql_benchmark_optimization', 'sql_suggest_indexes', 'sql_refresh'
         )
         if ($discovery.nextCursor -or @($discovery.tools).Count -ne $expected.Count -or
             (Compare-Object ($expected | Sort-Object) (@($discovery.tools.name) | Sort-Object) -CaseSensitive)) {
-            throw 'Packaged tools/list does not match the expected 22 SQL tools.'
+            throw 'Packaged tools/list does not match the expected 23 SQL tools.'
         }
         $process.StandardInput.Close()
         $tail = $process.StandardOutput.ReadToEndAsync()

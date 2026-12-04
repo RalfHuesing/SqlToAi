@@ -20,6 +20,7 @@ namespace SqlToAi.Mcp;
 [JsonSerializable(typeof(SchemaExportToolResponse))]
 [JsonSerializable(typeof(DataExportResult))]
 [JsonSerializable(typeof(Domain.DatabaseEnvironmentResult))]
+[JsonSerializable(typeof(Domain.CacheRefreshResult))]
 [JsonSerializable(typeof(Domain.ExplainQueryResult))]
 [JsonSerializable(typeof(Domain.ExplainPlanNode))]
 [JsonSerializable(typeof(Domain.ExplainPlanObject))]

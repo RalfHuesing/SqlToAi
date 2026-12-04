@@ -1,6 +1,6 @@
 # SQL tool reference
 
-The server registers 22 SQL tools. Required arguments are listed below; `database` is an explicit qualified target (`alias/database`) wherever shown. Failed tool results set MCP `isError=true`; catalog errors appear as `[SQL-AI-...] message` in text content or structured `error` objects in JSON envelopes. Successful content can be Markdown or JSON, depending on the tool.
+The server registers 23 SQL tools. Required arguments are listed below; `database` is an explicit qualified target (`alias/database`) wherever shown. Failed tool results set MCP `isError=true`; catalog errors appear as `[SQL-AI-...] message` in text content or structured `error` objects in JSON envelopes. Successful content can be Markdown or JSON, depending on the tool.
 
 Discover aliases with `sql_list_servers` and permitted qualified targets with
 `sql_list_databases`. Both discovery schemas and CLI help describe the required
@@ -31,6 +31,7 @@ error through the dispatcher.
 | `sql_get_trigger_definition` | `object_name`, `trigger_name`, `database` | None | Trigger DDL; `object_name` identifies its parent table/view |
 | `sql_get_object_references` | `object_name`, `database` | None | Referencing entities for a table/view through `sys.dm_sql_referencing_entities` |
 | `sql_get_routine_parameters` | `object_name`, `database` | None | Procedure/function parameter names, types and directions |
+| `sql_refresh` | None | `server` | Compact JSON with the cleared cache entry count; see [cache refresh](#cache-refresh) |
 
 Schema details are separate calls so clients can request only relevant metadata. Validation is not a guarantee that all objects exist or that later execution will succeed: `NOEXEC` can defer name resolution. Caller `SET NOEXEC`, `SET PARSEONLY` and `SET FMTONLY` are rejected before opening the validation connection, even inside nested blocks (`SQL-AI-0104`); unparseable SQL returns `SQL-AI-0102`. Schema definitions are raw text; [security.md](security.md) describes exposure limits.
 
@@ -58,6 +59,16 @@ Example result:
 Allowlisted fields that the database server does not provide (such as `product_major_version` on older versions where `SERVERPROPERTY('ProductMajorVersion')` returns `NULL`) are omitted from the JSON output and listed by name in `unavailable_fields`; they are never returned as `0` or `false`.
 
 `compatibility_level` and `engine_edition` indicate server capabilities, but SQL-AI parses submitted SQL with the T-SQL 150 grammar, so newer syntax can be rejected with `SQL-AI-0102` regardless of the reported level.
+
+### Cache refresh
+
+`sql_refresh` drops the in-memory caches so changes in SQL take effect on the next call instead of after the cache TTL. Currently it clears the cached [central anonymization rules](security.md#central-anonymization-rules) (default TTL 30 seconds, `AnonymizationRules.CacheTtlSeconds`); further server-side caches register with the same tool. It makes no SQL call and does not reload `appsettings.json`, which still requires a restart.
+
+The optional `server` argument limits the refresh to one configured alias (case-insensitive); omitted or null clears all servers. An unknown or malformed alias, or a non-string value, fails with `SQL-AI-0001` and clears nothing. The result is one JSON text block; `server` is the canonical alias or `null` for all servers, and `cleared_entries` counts the dropped cache entries (0 when nothing was cached):
+
+```json
+{"server":"primary","cleared_entries":1}
+```
 
 ### Primary schema selection
 

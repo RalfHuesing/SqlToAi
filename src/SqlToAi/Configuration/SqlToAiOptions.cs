@@ -166,8 +166,11 @@ public sealed class AnonymizationRulesOptions : IProviderConnectionOptions
     /// <summary>Name of the rule table, e.g. <c>dbo.AnonymizationRules</c>.</summary>
     public string TableName { get; set; } = "dbo.AnonymizationRules";
 
-    /// <summary>How long the full rule set is cached in memory before being reloaded.</summary>
-    public int CacheTtlSeconds { get; set; } = 300;
+    /// <summary>
+    /// How long the full rule set is cached in memory before being reloaded. <c>sql_refresh</c>
+    /// drops the cache earlier.
+    /// </summary>
+    public int CacheTtlSeconds { get; set; } = 30;
 }
 
 /// <summary>

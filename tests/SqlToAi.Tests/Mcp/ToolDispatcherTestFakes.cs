@@ -20,7 +20,8 @@ internal static class ToolDispatcherTestHelper
         IExplainQueryService? explainQuery = null,
         DatabaseAnalysisServices? analysis = null,
         SchemaExportService? export = null,
-        IDataExportService? dataExport = null)
+        IDataExportService? dataExport = null,
+        ICacheRefreshService? cacheRefresh = null)
     {
         var options = new SqlToAiOptions();
         return new ToolDispatcher(
@@ -38,7 +39,8 @@ internal static class ToolDispatcherTestHelper
             Options.Create(options),
             NullLogger<ToolDispatcher>.Instance,
             export ?? new SchemaExportService(schema ?? new FakeSchemaService(), TestTargets.BoundOptions, NullLogger<SchemaExportService>.Instance),
-            dataExport ?? new FakeDataExportService());
+            dataExport ?? new FakeDataExportService(),
+            cacheRefresh ?? new FakeCacheRefreshService());
     }
 
     public static ToolCallParams Call(string toolName, params (string key, object value)[] args)
@@ -47,6 +49,33 @@ internal static class ToolDispatcherTestHelper
             Name = toolName,
             Arguments = args.ToDictionary(a => a.key, a => (object?)a.value)
         };
+}
+
+internal sealed class CountingCache(int entries = 1) : IRefreshableCache
+{
+    public int InvalidateCalls { get; private set; }
+    public List<string?> Servers { get; } = [];
+
+    public int Invalidate(string? serverAlias)
+    {
+        InvalidateCalls++;
+        Servers.Add(serverAlias);
+        return entries;
+    }
+}
+
+internal sealed class FakeCacheRefreshService : ICacheRefreshService
+{
+    public int RefreshCalls { get; private set; }
+    public string? LastServer { get; private set; }
+    public Result<CacheRefreshResult>? NextResult { get; set; }
+
+    public Result<CacheRefreshResult> Refresh(string? server)
+    {
+        RefreshCalls++;
+        LastServer = server;
+        return NextResult ?? new CacheRefreshResult(server, 0);
+    }
 }
 
 internal sealed class FakeDataExportService : IDataExportService

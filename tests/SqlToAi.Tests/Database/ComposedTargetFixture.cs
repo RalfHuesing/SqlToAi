@@ -55,7 +55,7 @@ internal sealed class ComposedTargetFixture
         Explain = new ExplainQueryService(showplanExec, showplanParser, explainStatementGuard, security, access, options, NullLogger<ExplainQueryService>.Instance);
         Dispatcher = new ToolDispatcher(schema, environment, Query, script, validation, Explain, analysis, options,
             NullLogger<ToolDispatcher>.Instance, new SchemaExportService(schema, options, NullLogger<SchemaExportService>.Instance),
-            exportData);
+            exportData, new CacheRefreshService([rules], options));
     }
 
     internal SqlToAiOptions Configuration { get; }

@@ -48,8 +48,23 @@ public sealed class ToolRegistry
         BuildCompareQueries(),
         BuildMeasurePerformance(),
         BuildBenchmarkOptimization(),
-        BuildSuggestIndexes()
+        BuildSuggestIndexes(),
+        BuildRefresh()
     ];
+
+    private static ToolDefinition BuildRefresh() => new()
+    {
+        Name = McpConstants.ToolRefresh,
+        Description = McpConstants.RefreshDescription,
+        InputSchema = new ToolInputSchema
+        {
+            Properties = new Dictionary<string, ToolParameterDefinition>
+            {
+                [McpConstants.ArgServer] = StringParam(McpConstants.RefreshServerDescription)
+            },
+            Required = []
+        }
+    };
 
     private static ToolDefinition BuildListServers() => new()
     {

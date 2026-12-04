@@ -208,7 +208,7 @@ public sealed class PrimaryConnectionFailureTests
                 explain,
                 analysis, options, _loggers.CreateLogger<ToolDispatcher>(),
                 new SchemaExportService(Schema, options, _loggers.CreateLogger<SchemaExportService>()),
-                exportData);
+                exportData, new CacheRefreshService([], options));
         }
 
         internal FailingOpenFactory Factory { get; }

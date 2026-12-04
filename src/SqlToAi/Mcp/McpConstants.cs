@@ -55,12 +55,18 @@ internal static class McpConstants
     internal const string ToolMeasurePerformance = "sql_measure_performance";
     internal const string ToolBenchmarkOptimization = "sql_benchmark_optimization";
     internal const string ToolSuggestIndexes = "sql_suggest_indexes";
+    internal const string ToolRefresh = "sql_refresh";
 
     // -------------------------------------------------------------------------
     // Tool argument keys
     // -------------------------------------------------------------------------
 
     internal const string DatabaseTargetDescription = "Required qualified target in alias/database form, for example test/AppDb. Discover aliases with sql_list_servers and permitted targets with sql_list_databases.";
+
+    internal const string RefreshDescription = "Clears cached central anonymization rules (and other cached server data) so changes made in SQL take effect on the next call. " +
+        "Optionally limited to one server alias. Does not reload appsettings.json. Returns JSON with the server alias (null for all servers) and cleared_entries.";
+
+    internal const string RefreshServerDescription = "Optional named server alias to limit the refresh to. Clears the caches of all servers when omitted.";
 
     internal const string ArgServer = "server";
     internal const string ArgDatabase = "database";

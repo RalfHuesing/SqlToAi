@@ -305,7 +305,7 @@ public sealed class ComposedTargetIsolationTests
         var dispatcher = ToolDispatcherTestHelper.BuildDispatcher();
         var toolCollection = SqlMcpToolRegistrations.BuildToolCollection(dispatcher);
 
-        Assert.Equal(22, toolCollection.Count);
+        Assert.Equal(23, toolCollection.Count);
 
         var toolNames = toolCollection.Select(t => t.ProtocolTool.Name).ToHashSet(StringComparer.Ordinal);
         Assert.Contains(McpConstants.ToolListServers, toolNames);

@@ -99,6 +99,51 @@ public sealed class TtlCacheTests
     }
 
     [Fact]
+    public async Task Clear_ShouldRemoveAllEntriesAndReturnCount_SoNextAccessReloads()
+    {
+        var cache = new TtlCache<string, int>();
+        int loaderCalls = 0;
+        Func<CancellationToken, Task<int>> loader = _ => Task.FromResult(++loaderCalls);
+        await cache.GetOrLoadAsync("a", loader, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await cache.GetOrLoadAsync("b", loader, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        int removed = cache.Clear();
+        int reloaded = await cache.GetOrLoadAsync("a", loader, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, removed);
+        Assert.Equal(3, reloaded);
+        Assert.Equal(0, new TtlCache<string, int>().Clear());
+    }
+
+    [Fact]
+    public async Task RemoveWhere_ShouldRemoveOnlyMatchingKeys()
+    {
+        var cache = new TtlCache<string, int>();
+        int loaderCalls = 0;
+        Func<CancellationToken, Task<int>> loader = _ => Task.FromResult(++loaderCalls);
+        await cache.GetOrLoadAsync("x:1", loader, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await cache.GetOrLoadAsync("x:2", loader, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await cache.GetOrLoadAsync("y:1", loader, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        int removed = cache.RemoveWhere(key => key.StartsWith("x:", StringComparison.Ordinal));
+        int kept = await cache.GetOrLoadAsync("y:1", loader, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        int reloaded = await cache.GetOrLoadAsync("x:1", loader, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, removed);
+        Assert.Equal(3, kept); // y:1 keeps its original value
+        Assert.Equal(4, reloaded);
+        Assert.Equal(0, cache.RemoveWhere(static _ => false));
+    }
+
+    [Fact]
+    public void RemoveWhere_ShouldRejectNullPredicate()
+    {
+        var cache = new TtlCache<string, int>();
+
+        Assert.Throws<ArgumentNullException>(() => cache.RemoveWhere(null!));
+    }
+
+    [Fact]
     public async Task GetOrLoadAsync_ShouldNotShareEntriesAcrossKeys()
     {
         // Arrange — a stateful loader that records the keys it was invoked for and hands

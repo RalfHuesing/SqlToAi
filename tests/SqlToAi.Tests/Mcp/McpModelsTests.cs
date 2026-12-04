@@ -141,10 +141,11 @@ public sealed class McpModelsTests
             McpConstants.ToolCompareQueries,
             McpConstants.ToolMeasurePerformance,
             McpConstants.ToolBenchmarkOptimization,
-            McpConstants.ToolSuggestIndexes
+            McpConstants.ToolSuggestIndexes,
+            McpConstants.ToolRefresh
         };
 
-        Assert.Equal(22, tools.Distinct().Count());
+        Assert.Equal(23, tools.Distinct().Count());
         Assert.All(tools, t => Assert.StartsWith("sql_", t));
     }
 }

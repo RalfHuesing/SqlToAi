@@ -551,6 +551,75 @@ public sealed class AnonymizationRuleProviderOwnerTests
         Assert.Equal(2, served.TargetConnectionCount);
     }
 
+    [Fact]
+    public async Task Invalidate_AllOwners_ReloadsRulesOnNextCall()
+    {
+        var options = BuildOptions();
+        AddServer(options, "prod", rulesEnabled: true);
+        List<RuleRowData> rows = [new("%", "Customers", "Email", false)];
+        var factory = new TargetConnectionFactory(rows);
+        var provider = BuildProvider(options, factory);
+        DatabaseTargetContext test = ResolveTarget(options, "test/AppDb");
+        DatabaseTargetContext prod = ResolveTarget(options, "prod/AppDb");
+        Assert.True(await provider.IsExcludedAsync(test, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
+        Assert.True(await provider.IsExcludedAsync(prod, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
+        Assert.Equal(2, factory.TargetConnectionCount);
+
+        rows.Clear();
+        rows.Add(new("%", "Customers", "Email", true));
+        int cleared = provider.Invalidate(null);
+
+        Assert.Equal(2, cleared);
+        Assert.False(await provider.IsExcludedAsync(test, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
+        Assert.False(await provider.IsExcludedAsync(prod, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
+        Assert.Equal(4, factory.TargetConnectionCount);
+    }
+
+    [Fact]
+    public async Task Invalidate_OneAlias_KeepsOtherOwnersCached()
+    {
+        var options = BuildOptions();
+        AddServer(options, "prod", rulesEnabled: true);
+        List<RuleRowData> rows = [new("%", "Customers", "Email", false)];
+        var factory = new TargetConnectionFactory(rows);
+        var provider = BuildProvider(options, factory);
+        DatabaseTargetContext test = ResolveTarget(options, "test/AppDb");
+        DatabaseTargetContext prod = ResolveTarget(options, "prod/AppDb");
+        Assert.True(await provider.IsExcludedAsync(test, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
+        Assert.True(await provider.IsExcludedAsync(prod, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
+
+        rows.Clear();
+        rows.Add(new("%", "Customers", "Email", true));
+        int cleared = provider.Invalidate("test");
+
+        Assert.Equal(1, cleared);
+        Assert.False(await provider.IsExcludedAsync(test, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken)); // reloaded
+        Assert.True(await provider.IsExcludedAsync(prod, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken)); // still cached
+        Assert.Equal(3, factory.TargetConnectionCount);
+    }
+
+    [Fact]
+    public async Task Invalidate_CountsEveryCachedSourceOfTheAlias()
+    {
+        var options = BuildOptions();
+        var factory = new TargetConnectionFactory([new("%", "Customers", "Email", false)]);
+        var provider = BuildProvider(options, factory);
+        await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+        await provider.IsExcludedAsync(ResolveTarget(options, "test/OtherDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, provider.Invalidate("test")); // per-target fallback keeps one entry per target database
+        Assert.Equal(0, provider.Invalidate("test"));
+    }
+
+    [Fact]
+    public void Invalidate_EmptyCacheOrUnknownAlias_ReturnsZero()
+    {
+        var provider = BuildProvider(BuildOptions(), new TargetConnectionFactory(new List<RuleRowData>()));
+
+        Assert.Equal(0, provider.Invalidate(null));
+        Assert.Equal(0, provider.Invalidate("unknown"));
+    }
+
     private sealed class ServingFactory : IDatabaseConnectionFactory
     {
         public List<DbConnection> Connections { get; init; } = [];

@@ -198,7 +198,7 @@ public sealed class ComposedTargetBindingTests
     {
         var fixture = new ComposedTargetFixture();
         var tools = SqlMcpToolRegistrations.BuildToolCollection(fixture.Dispatcher);
-        Assert.Equal(22, tools.Count);
+        Assert.Equal(23, tools.Count);
         foreach (var tool in tools)
         {
             var definition = Definitions.Single(item => item.Name == tool.ProtocolTool.Name);
@@ -266,7 +266,7 @@ public sealed class ComposedTargetBindingTests
         new[] { "query", toolName }.Concat(arguments.SelectMany(pair => new[] { "--" + pair.Key, pair.Value.GetString()! })).ToArray();
 
     private static string? TargetArgument(ToolDefinition tool) => tool.InputSchema.Properties.ContainsKey(McpConstants.ArgDatabase)
-        ? McpConstants.ArgDatabase : tool.InputSchema.Properties.ContainsKey(McpConstants.ArgServer) ? McpConstants.ArgServer : null;
+        ? McpConstants.ArgDatabase : tool.InputSchema.Required.Contains(McpConstants.ArgServer) ? McpConstants.ArgServer : null;
 
     private static Dictionary<string, JsonElement> BaseArguments(ToolDefinition tool, TestTempDirectory temp)
     {

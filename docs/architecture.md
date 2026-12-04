@@ -62,7 +62,7 @@ obsolete single-server contracts and fallback behaviors have been completely rem
 
 ## Lifetimes and state
 
-Application services and the token vault are registered as singletons. Query calls create connections and transactions for their work. Access levels come from bound in-memory lists; central anonymization rules have their own cache. Token mappings exist for the server process lifetime and are lost on restart. Configuration changes require a restart.
+Application services and the token vault are registered as singletons. Query calls create connections and transactions for their work. Access levels come from bound in-memory lists; central anonymization rules have their own TTL cache. Caches register as `IRefreshableCache`; `sql_refresh` clears all of them through `ICacheRefreshService`. Token mappings exist for the server process lifetime and are lost on restart. Configuration changes require a restart.
 
 Schema discovery returns primary metadata first, with foreign keys, indexes and constraints available through separate tools. Metadata descriptions come from extended properties or configured SQL queries. String result masking is part of query execution, rather than a general middleware applied to all tool output.
 

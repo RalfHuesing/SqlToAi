@@ -40,6 +40,7 @@ internal sealed class ToolDispatcher : IToolDispatcher
     private readonly IOptimizationBenchmarkService _benchmarkService;
     private readonly IIndexSuggestionService _indexSuggestionService;
     private readonly IDataExportService _dataExportService;
+    private readonly ICacheRefreshService _cacheRefreshService;
     private readonly QueryExecutionOptions _queryExecutionOptions;
     private readonly ILogger<ToolDispatcher> _logger;
     private readonly Dictionary<string, Func<ToolCallParams, CancellationToken, Task<ToolCallResult>>> _handlers;
@@ -56,8 +57,10 @@ internal sealed class ToolDispatcher : IToolDispatcher
         IOptions<SqlToAiOptions> options,
         ILogger<ToolDispatcher> logger,
         SchemaExportService schemaExport,
-        IDataExportService dataExportService)
+        IDataExportService dataExportService,
+        ICacheRefreshService cacheRefreshService)
     {
+        _cacheRefreshService = cacheRefreshService;
         _schemaService = schemaService;
         _environmentService = environmentService;
         _schemaExport = schemaExport;
@@ -257,7 +260,11 @@ internal sealed class ToolDispatcher : IToolDispatcher
                         GetString(paramsObj, McpConstants.ArgTableName),
                         GetDouble(paramsObj, McpConstants.ArgMinScore),
                         GetInt(paramsObj, McpConstants.ArgTop) ?? 10),
-                    ct))
+                    ct)),
+
+            [McpConstants.ToolRefresh] = (paramsObj, ct) =>
+                CallAsync(() => Task.FromResult(_cacheRefreshService.Refresh(GetOptionalServer(paramsObj))),
+                    res => JsonSerializer.Serialize(res, McpJsonContext.Default.CacheRefreshResult))
         };
     }
 
@@ -290,6 +297,23 @@ internal sealed class ToolDispatcher : IToolDispatcher
         }
 
         return note;
+    }
+
+    /// <summary>
+    /// Reads the optional <c>server</c> argument. Absent or null means all servers; any other
+    /// non-string value is rejected so a malformed alias never widens the refresh to all servers.
+    /// </summary>
+    private static string? GetOptionalServer(ToolCallParams p)
+    {
+        object? raw = GetObject(p, McpConstants.ArgServer);
+        return raw switch
+        {
+            null => null,
+            string s => s,
+            JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined } => null,
+            JsonElement { ValueKind: JsonValueKind.String } el => el.GetString(),
+            _ => throw new ArgumentException($"Argument '{McpConstants.ArgServer}' must be a string.")
+        };
     }
 
     private static string GetDb(ToolCallParams p)

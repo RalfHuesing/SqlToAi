@@ -63,6 +63,82 @@ public sealed class ToolDispatcherTests : IDisposable
     }
 
     [Fact]
+    public async Task Refresh_WithoutServer_ClearsAllServers()
+    {
+        var refresh = new FakeCacheRefreshService { NextResult = new CacheRefreshResult(null, 3) };
+        var dispatcher = BuildDispatcher(cacheRefresh: refresh);
+
+        var result = await dispatcher.DispatchAsync(Call(McpConstants.ToolRefresh), TestContext.Current.CancellationToken);
+
+        Assert.False(result.IsError);
+        Assert.Equal(1, refresh.RefreshCalls);
+        Assert.Null(refresh.LastServer);
+        Assert.Equal("{\"server\":null,\"cleared_entries\":3}", Assert.Single(result.Content).Text);
+    }
+
+    [Fact]
+    public async Task Refresh_WithServer_PassesAliasToService()
+    {
+        var refresh = new FakeCacheRefreshService { NextResult = new CacheRefreshResult(TestTargets.ServerAlias, 1) };
+        var dispatcher = BuildDispatcher(cacheRefresh: refresh);
+
+        var result = await dispatcher.DispatchAsync(
+            Call(McpConstants.ToolRefresh, (McpConstants.ArgServer, TestTargets.ServerAlias)),
+            TestContext.Current.CancellationToken);
+
+        Assert.False(result.IsError);
+        Assert.Equal(TestTargets.ServerAlias, refresh.LastServer);
+        Assert.Equal($"{{\"server\":\"{TestTargets.ServerAlias}\",\"cleared_entries\":1}}", Assert.Single(result.Content).Text);
+    }
+
+    [Fact]
+    public async Task Refresh_NullServerJsonValue_ClearsAllServers()
+    {
+        var refresh = new FakeCacheRefreshService();
+        var dispatcher = BuildDispatcher(cacheRefresh: refresh);
+        using var json = System.Text.Json.JsonDocument.Parse("null");
+
+        var result = await dispatcher.DispatchAsync(
+            Call(McpConstants.ToolRefresh, (McpConstants.ArgServer, json.RootElement.Clone())),
+            TestContext.Current.CancellationToken);
+
+        Assert.False(result.IsError);
+        Assert.Null(refresh.LastServer);
+    }
+
+    [Fact]
+    public async Task Refresh_UnknownAlias_ReturnsCatalogErrorAndClearsNothing()
+    {
+        var options = new SqlToAiOptions().WithNamedServers(TestTargets.ServerAlias);
+        var caches = new CountingCache();
+        var dispatcher = BuildDispatcher(cacheRefresh: new CacheRefreshService([caches], Options.Create(options)));
+
+        var result = await dispatcher.DispatchAsync(
+            Call(McpConstants.ToolRefresh, (McpConstants.ArgServer, "nope")),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsError);
+        Assert.Contains(SqlToAiError.InvalidParametersCode, result.Content[0].Text);
+        Assert.Contains("nope", result.Content[0].Text);
+        Assert.Equal(0, caches.InvalidateCalls);
+    }
+
+    [Fact]
+    public async Task Refresh_NonStringServer_ReturnsInvalidParametersWithoutRefreshing()
+    {
+        var refresh = new FakeCacheRefreshService();
+        var dispatcher = BuildDispatcher(cacheRefresh: refresh);
+
+        var result = await dispatcher.DispatchAsync(
+            Call(McpConstants.ToolRefresh, (McpConstants.ArgServer, 42)),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsError);
+        Assert.Contains(SqlToAiError.InvalidParametersCode, result.Content[0].Text);
+        Assert.Equal(0, refresh.RefreshCalls);
+    }
+
+    [Fact]
     public async Task ListDatabases_MissingServer_ReturnsInvalidParameters()
     {
         var schema = new FakeSchemaService();

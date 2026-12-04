@@ -7,8 +7,9 @@ namespace SqlToAi.Domain;
 /// (value, absolute-expiry) pair; expired entries are reloaded on next access via the supplied
 /// <c>loader</c>. The cache is a pure in-memory helper — no eviction, no size limit, no background
 /// refresh. It exists to deduplicate the <c>ConcurrentDictionary + IsExpired + Reload</c> pattern
-/// that several long-lived providers (e.g. <c>AccessLevelProvider</c>,
-/// <c>AnonymizationRuleProvider</c>) otherwise had to re-implement identically.
+/// that long-lived providers (e.g. <c>AnonymizationRuleProvider</c>) otherwise had to
+/// re-implement identically. Entries can be dropped early through <see cref="Clear"/> and
+/// <see cref="RemoveWhere"/>.
 /// </summary>
 /// <remarks>
 /// Concurrency: lock-free, <see cref="ConcurrentDictionary{TKey, TValue}"/> with
@@ -54,6 +55,31 @@ internal sealed class TtlCache<TKey, TValue> where TKey : notnull
         var value = await loader(cancellationToken);
         _entries[key] = new Entry(value, now.Add(ttl));
         return value;
+    }
+
+    /// <summary>Removes every entry and returns the number of removed entries.</summary>
+    public int Clear() => RemoveWhere(static _ => true);
+
+    /// <summary>
+    /// Removes the entries whose key satisfies <paramref name="predicate"/> and returns the
+    /// number of removed entries. Expired entries that have not been reloaded yet count as
+    /// entries. A load that is in flight while this runs can still store its result afterwards.
+    /// </summary>
+    /// <param name="predicate">Key filter. Must not be null.</param>
+    public int RemoveWhere(Func<TKey, bool> predicate)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+
+        int removed = 0;
+        foreach (TKey key in _entries.Keys)
+        {
+            if (predicate(key) && _entries.TryRemove(key, out _))
+            {
+                removed++;
+            }
+        }
+
+        return removed;
     }
 
     private sealed record Entry(TValue Value, DateTime ExpireTime)

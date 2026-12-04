@@ -18,7 +18,7 @@ namespace SqlToAi.Anonymization;
 /// identity (endpoint, actual source database including per-target fallback, rules table), so
 /// owners never borrow foreign cached exemptions.
 /// </summary>
-public sealed class AnonymizationRuleProvider : IAnonymizationRuleProvider
+public sealed class AnonymizationRuleProvider : IAnonymizationRuleProvider, IRefreshableCache
 {
     /// <summary>
     /// Cache identity for one rule load. <see cref="PolicyOwner"/> is the canonical server alias,
@@ -115,6 +115,15 @@ public sealed class AnonymizationRuleProvider : IAnonymizationRuleProvider
             activeRules, target.DatabaseName, schemaName ?? string.Empty, tableName ?? string.Empty, columnName);
         return match is not null && !match.Anonymize;
     }
+
+    /// <summary>
+    /// Drops the cached rule sets so the next lookup reloads them from the rule table. A null
+    /// <paramref name="serverAlias"/> drops all owners; otherwise only the owner with that
+    /// canonical alias. Returns the number of dropped rule sets.
+    /// </summary>
+    public int Invalidate(string? serverAlias) => serverAlias is null
+        ? _cache.Clear()
+        : _cache.RemoveWhere(key => string.Equals(key.PolicyOwner, serverAlias, StringComparison.Ordinal));
 
     /// <summary>
     /// Loads the active rules through the supplied connection factory for one provider settings

@@ -3,7 +3,7 @@ using SqlToAi.Mcp;
 namespace SqlToAi.Tests.Mcp;
 
 /// <summary>
-/// Unit tests for <see cref="ToolRegistry"/> — validates that all 22 tools are correctly registered
+/// Unit tests for <see cref="ToolRegistry"/> — validates that all 23 tools are correctly registered
 /// and that their schema definitions are consistent with <see cref="McpConstants"/>.
 /// </summary>
 public sealed class ToolRegistryTests
@@ -11,9 +11,31 @@ public sealed class ToolRegistryTests
     private readonly ToolRegistry _registry = new();
 
     [Fact]
-    public void GetAll_ShouldReturn_TwentyTwoTools()
+    public void GetAll_ShouldReturn_TwentyThreeTools()
     {
-        Assert.Equal(22, _registry.GetAll().Count);
+        Assert.Equal(23, _registry.GetAll().Count);
+    }
+
+    [Fact]
+    public void Refresh_ShouldExposeOptionalServerArgumentOnly()
+    {
+        var tool = _registry.GetAll().Single(t => t.Name == McpConstants.ToolRefresh);
+
+        Assert.Empty(tool.InputSchema.Required);
+        Assert.Equal("string", tool.InputSchema.Properties[McpConstants.ArgServer].Type);
+        Assert.Single(tool.InputSchema.Properties);
+        Assert.Contains("appsettings.json", tool.Description, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Refresh_ShouldBeRegisteredWithSdkAndMatchRegistryMetadata()
+    {
+        var tools = SqlMcpToolRegistrations.BuildToolCollection(ToolDispatcherTestHelper.BuildDispatcher());
+        var protocolTool = tools.Single(t => t.ProtocolTool.Name == McpConstants.ToolRefresh).ProtocolTool;
+
+        Assert.Equal(_registry.GetAll().Single(t => t.Name == McpConstants.ToolRefresh).Description, protocolTool.Description);
+        Assert.False(protocolTool.InputSchema.TryGetProperty("required", out var required) && required.GetArrayLength() > 0);
+        Assert.True(protocolTool.InputSchema.GetProperty("properties").TryGetProperty(McpConstants.ArgServer, out _));
     }
 
     [Fact]
@@ -43,6 +65,7 @@ public sealed class ToolRegistryTests
         Assert.Contains(McpConstants.ToolExportData, names);
         Assert.Contains(McpConstants.ToolExecuteFile, names);
         Assert.Contains(McpConstants.ToolSuggestIndexes, names);
+        Assert.Contains(McpConstants.ToolRefresh, names);
     }
 
     [Fact]
