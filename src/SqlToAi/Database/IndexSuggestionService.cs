@@ -11,12 +11,6 @@ using SqlToAi.Security;
 
 namespace SqlToAi.Database;
 
-/// <summary>
-/// Retrieves server-wide cumulative missing-index recommendations from
-/// <c>sys.dm_db_missing_index_*</c> DMVs and renders them as a Markdown document.
-/// Degrades gracefully (structured permission note instead of a hard error) when
-/// the login lacks <c>VIEW SERVER STATE</c>.
-/// </summary>
 public sealed class IndexSuggestionService : IIndexSuggestionService
 {
     private static readonly Action<ILogger, string, Exception?> LogSuggestFailed =
@@ -36,7 +30,6 @@ public sealed class IndexSuggestionService : IIndexSuggestionService
     private readonly ILogger<IndexSuggestionService> _logger;
     private DatabaseTargetResolver? _targets;
 
-    /// <summary>Initializes a new instance of <see cref="IndexSuggestionService"/>.</summary>
     public IndexSuggestionService(
         IDatabaseConnectionFactory connectionFactory,
         IAccessLevelProvider accessLevelProvider,
@@ -49,7 +42,6 @@ public sealed class IndexSuggestionService : IIndexSuggestionService
         _logger = logger;
     }
 
-    /// <inheritdoc/>
     public Task<Result<string>> SuggestIndexesAsync(
         string databaseName,
         string? tableName = null,
@@ -63,7 +55,6 @@ public sealed class IndexSuggestionService : IIndexSuggestionService
             cancellationToken);
     }
 
-    /// <inheritdoc/>
     public async Task<Result<string>> SuggestIndexesAsync(
         IndexSuggestionArgs args,
         CancellationToken cancellationToken = default)
@@ -126,23 +117,15 @@ public sealed class IndexSuggestionService : IIndexSuggestionService
         IndexSuggestionArgs args,
         CancellationToken ct)
     {
-        // Nested CTE: inner CTE 'Scored' computes the ImprovementScore once and
-        // applies the database-scope filter; outer CTE 'TopIndexes' applies
-        // user-supplied filters (@TableName/@MinScore) and the TOP (@Top) limit
-        // on the index_handle granularity. This avoids the T-SQL restriction
-        // that forbids referencing a SELECT-list alias in the WHERE clause of
-        // the same SELECT (see step-003 for the original bug analysis).
+        // Nested CTEs: 'Scored' computes ImprovementScore once and applies the database-scope filter;
+        // 'TopIndexes' applies the user filters and the TOP limit. T-SQL forbids referencing a
+        // SELECT-list alias in the WHERE clause of the same SELECT.
         //
-        // SQL Server 2025 compatibility notes (verified against the test instance
-        // in step-003):
-        //   * `sys.dm_db_missing_index_group_stats.index_group_handle` was renamed
-        //     to `group_handle`. The other DMVs (`sys.dm_db_missing_index_groups`,
-        //     `sys.dm_db_missing_index_details`) still expose `index_group_handle`
-        //     / `index_handle` as before.
-        //   * `sys.dm_db_missing_index_columns` is now a table-valued function
-        //     that takes the `index_handle` as a parameter; it is no longer a
-        //     view with an `index_handle` column. We invoke it via CROSS APPLY
-        //     on the per-handle rows of the outer SELECT.
+        // SQL Server 2025 compatibility:
+        //   * `sys.dm_db_missing_index_group_stats.index_group_handle` was renamed to `group_handle`.
+        //     The other DMVs still expose `index_group_handle` / `index_handle`.
+        //   * `sys.dm_db_missing_index_columns` is now a table-valued function taking `index_handle`,
+        //     no longer a view with an `index_handle` column. It is invoked via CROSS APPLY.
         const string sql = """
             WITH Scored AS (
                 SELECT
@@ -287,14 +270,6 @@ public sealed class IndexSuggestionService : IIndexSuggestionService
         return sb.ToString();
     }
 
-    /// <summary>
-    /// Detects a <c>VIEW SERVER STATE</c> permission failure using the general
-    /// <see cref="PerformanceMeasurementService.IsPermissionError"/> helper.
-    /// SQL Server raises error 300 (insufficient permission) and 297 (the user
-    /// does not have permission to perform this action) when the DMV query is
-    /// run without the server-scoped grant; the message text contains the
-    /// <c>VIEW SERVER STATE</c> phrase as a reliable secondary signal.
-    /// </summary>
     private static bool IsViewServerStatePermissionError(SqlException ex) =>
         PerformanceMeasurementService.IsPermissionError(ex, SqlServerErrorCode.InsufficientPermission, "VIEW SERVER STATE")
         || PerformanceMeasurementService.IsPermissionError(ex, SqlServerErrorCode.ActionPermissionDenied, "VIEW SERVER STATE");

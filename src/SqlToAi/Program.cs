@@ -52,10 +52,6 @@ internal static class Program
         }
     }
 
-    // -------------------------------------------------------------------------
-    // Command tree: `server` (default MCP stdio), `query <tool>` and `export-schema`.
-    // -------------------------------------------------------------------------
-
     private static RootCommand BuildRootCommand(ServiceProvider serviceProvider)
     {
         var rootCommand = new RootCommand("SqlToAi — MCP server for SQL Server, with a CLI escape hatch for manual tool verification.");
@@ -99,11 +95,7 @@ internal static class Program
         return PrintToolResult(result);
     }
 
-    /// <summary>
-    /// Prints a tool result for CLI consumption. On error, everything goes to stderr with exit code 1.
-    /// On success, all but the last content block (e.g. the anonymization notice on `sql_execute_query`)
-    /// go to stderr, and the last block (the actual data) goes to stdout — so output stays pipeable.
-    /// </summary>
+    // Only the last content block (the data) goes to stdout; notices such as the anonymization note go to stderr so the output stays pipeable.
     private static int PrintToolResult(ToolCallResult result)
     {
         if (result.IsError)
@@ -122,10 +114,6 @@ internal static class Program
         }
         return 0;
     }
-
-    // -------------------------------------------------------------------------
-    // Configuration & DI
-    // -------------------------------------------------------------------------
 
     internal static ServiceProvider BuildServiceProvider(IConfiguration configuration, SqlToAiOptions sqlToAiOptions, string? rootDirectory = null)
     {
@@ -150,7 +138,6 @@ internal static class Program
             logging.AddSerilog(dispose: false);
         });
 
-        // Security
         services.AddSingleton<DatabaseAccessCatalog>();
         services.AddSingleton<IDatabaseAccessCatalog>(sp => sp.GetRequiredService<DatabaseAccessCatalog>());
         services.AddSingleton<IRefreshableCache>(sp => sp.GetRequiredService<DatabaseAccessCatalog>());
@@ -159,7 +146,6 @@ internal static class Program
         services.AddSingleton<IQuerySafetyValidator, QuerySafetyValidator>();
         services.AddSingleton<IExplainQueryStatementGuard, ExplainQueryStatementGuard>();
 
-        // Database
         services.AddSingleton<IDatabaseConnectionFactory, SqlConnectionFactory>();
         services.AddSingleton<IMetadataProvider, MetadataProvider>();
         services.AddSingleton<ISchemaService, SchemaService>();
@@ -192,7 +178,6 @@ internal static class Program
             sp.GetRequiredService<IOptimizationBenchmarkService>(),
             sp.GetRequiredService<IIndexSuggestionService>()));
 
-        // Anonymization
         services.AddSingleton<ITokenVault, TokenVault>();
         services.AddSingleton<IAnonymizer, Anonymizer>();
         services.AddSingleton<AnonymizationRuleProvider>();
@@ -206,7 +191,6 @@ internal static class Program
             sp.GetRequiredService<IAnonymizationRuleProvider>(),
             sp.GetRequiredService<IQueryTokenResolver>()));
 
-        // MCP
         services.AddSingleton<ToolRegistry>();
         services.AddSingleton<IToolDispatcher, ToolDispatcher>();
         services.AddMcpServer(serverOptions =>
@@ -228,10 +212,6 @@ internal static class Program
 
         return services.BuildServiceProvider();
     }
-
-    // -------------------------------------------------------------------------
-    // Serilog setup
-    // -------------------------------------------------------------------------
 
     internal static Serilog.Core.Logger BuildLogger(LoggingOptions options)
     {

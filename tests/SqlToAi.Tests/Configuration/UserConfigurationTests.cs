@@ -34,7 +34,7 @@ public sealed class UserConfigurationTests
         if (setup == "environment") environment["SqlToAi__Servers__primary__Server"] = "environment-only";
         if (setup == "environment-json") temp.CreateFile("user-root/appsettings.StartupTest.json", "{}");
         string templatePath = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
-        Assert.True(File.Exists(templatePath)); // Build output contains the executable-adjacent template.
+        Assert.True(File.Exists(templatePath));
         byte[] templateBytes = await File.ReadAllBytesAsync(templatePath, TestContext.Current.CancellationToken);
 
         var result = await RunAsync(temp, root, entry, environment);
@@ -262,14 +262,12 @@ public sealed class UserConfigurationTests
         using var temp = TestTempDirectory.Create();
         string root = temp.GetPath("user-root");
 
-        // Test under SqlToAi
         temp.CreateFile("user-root/appsettings.json",
             $$"""{ "SqlToAi": { "Servers": { "primary": { "Server": "localhost" } }, "{{sectionName}}": {} } }""");
         var result = await RunAsync(temp, root, "query-help");
         AssertFailure(result, root);
         Assert.Contains("Obsolete configuration section", result.Error, StringComparison.Ordinal);
 
-        // Test at root
         temp.CreateFile("user-root/appsettings.json",
             $$"""{ "SqlToAi": { "Servers": { "primary": { "Server": "localhost" } } }, "{{sectionName}}": {} }""");
         var resultRoot = await RunAsync(temp, root, "query-help");

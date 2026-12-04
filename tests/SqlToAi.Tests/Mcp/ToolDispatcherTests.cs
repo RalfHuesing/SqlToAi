@@ -9,10 +9,6 @@ using static SqlToAi.Tests.Mcp.ToolDispatcherTestHelper;
 
 namespace SqlToAi.Tests.Mcp;
 
-/// <summary>
-/// Unit tests for <see cref="ToolDispatcher"/> — verifies routing, argument extraction,
-/// and error translation without hitting a real database.
-/// </summary>
 public sealed class ToolDispatcherTests : IDisposable
 {
     private readonly string _tempDirectory;
@@ -30,10 +26,6 @@ public sealed class ToolDispatcherTests : IDisposable
             Directory.Delete(_tempDirectory, recursive: true);
         }
     }
-
-    // -------------------------------------------------------------------------
-    // Routing: each tool name dispatches to the correct service
-    // -------------------------------------------------------------------------
 
     [Fact]
     public async Task ListServers_ShouldRouteToSchemaService()
@@ -362,10 +354,6 @@ public sealed class ToolDispatcherTests : IDisposable
         Assert.False(result.IsError);
     }
 
-    // -------------------------------------------------------------------------
-    // Database check
-    // -------------------------------------------------------------------------
-
     [Fact]
     public async Task WhenDatabaseArgMissing_ShouldReturnError()
     {
@@ -394,10 +382,6 @@ public sealed class ToolDispatcherTests : IDisposable
 
         Assert.Equal("ExplicitDb", schema.LastDatabase);
     }
-
-    // -------------------------------------------------------------------------
-    // Error handling
-    // -------------------------------------------------------------------------
 
     [Fact]
     public async Task UnknownTool_ShouldReturnError()
@@ -434,10 +418,6 @@ public sealed class ToolDispatcherTests : IDisposable
         Assert.True(result.IsError);
         Assert.Contains(SqlToAiError.SafetyCheckFailedCode, result.Content[0].Text);
     }
-
-    // -------------------------------------------------------------------------
-    // Argument extraction: integer
-    // -------------------------------------------------------------------------
 
     [Fact]
     public async Task ExecuteQuery_ShouldForwardRowLimit()

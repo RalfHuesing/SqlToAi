@@ -35,7 +35,6 @@ public sealed class SchemaServiceIntegrationTests
     [Fact]
     public async Task SearchDatabasesAsync_ShouldFindDatabase_ByPartialName()
     {
-        // Take a 3-letter prefix of the database name and search for it.
         string prefix = _db.Substring(0, Math.Min(3, _db.Length));
         var result = await _fx.SchemaService.SearchDatabasesAsync(_server, prefix, TestContext.Current.CancellationToken);
 
@@ -111,9 +110,8 @@ public sealed class SchemaServiceIntegrationTests
 
         Assert.True(result.IsSuccess, IntegrationAssertions.FormatFailure(result));
         Assert.NotEmpty(result.Value);
-        // Markdown should mention the table itself and at least one column
         Assert.Contains("FakeProjects", result.Value, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("|", result.Value); // pipe = markdown table column separator
+        Assert.Contains("|", result.Value);
     }
 
     [Fact]

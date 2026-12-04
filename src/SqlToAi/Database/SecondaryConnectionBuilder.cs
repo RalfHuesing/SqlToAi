@@ -5,11 +5,6 @@ using SqlToAi.Domain;
 
 namespace SqlToAi.Database;
 
-/// <summary>
-/// Connection parameters for a cross-cutting secondary database (e.g. schema metadata
-/// descriptions, central anonymization rules) that may live on its own SQL Server instance,
-/// independent of any customer database connection.
-/// </summary>
 internal sealed record SecondaryConnectionSettings(
     string? Server,
     string? Database,
@@ -19,32 +14,16 @@ internal sealed record SecondaryConnectionSettings(
     bool TrustServerCertificate,
     int CommandTimeoutSeconds);
 
-/// <summary>
-/// The effective source of one supporting-provider call: the physical endpoint and the source
-/// database the provider will actually contact, including per-target fallback databases.
-/// </summary>
 internal sealed record ProviderSourceResolution(string Endpoint, string SourceDatabase, bool IsDedicated);
 
-/// <summary>
-/// Builds ADO.NET connections for cross-cutting secondary databases.
-/// <see cref="CreateForOwner"/> resolves the effective source per policy owner
-/// and target: without a dedicated secondary server, the owner's primary endpoint, authentication,
-/// TLS and connect timeout are used; a dedicated secondary server always uses its own explicit raw
-/// database, authentication and TLS settings and never falls back to the primary endpoint.
-/// </summary>
+// Without a dedicated secondary server the owner's primary endpoint, authentication, TLS and connect timeout are used.
+// A dedicated secondary server always uses its own explicit raw database, authentication and TLS settings and never
+// falls back to the primary endpoint or the target database.
 internal static class SecondaryConnectionBuilder
 {
     internal const string AnonymizationRulesApplicationName = "SqlToAi-AnonymizationRules";
     internal const string MetadataApplicationName = "SqlToAi-Metadata";
 
-
-
-    /// <summary>
-    /// Resolves the effective source for one owner-specific provider call without opening a
-    /// connection. Without a dedicated secondary server the owner's primary endpoint is used with
-    /// the explicit provider database or the target's raw database; a dedicated secondary server
-    /// requires its own explicit raw database and never uses the target database implicitly.
-    /// </summary>
     internal static ProviderSourceResolution ResolveSource(
         NamedServerOptions ownerServer,
         IProviderConnectionOptions provider,

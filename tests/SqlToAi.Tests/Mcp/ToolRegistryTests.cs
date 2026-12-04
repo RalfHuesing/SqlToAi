@@ -2,10 +2,6 @@ using SqlToAi.Mcp;
 
 namespace SqlToAi.Tests.Mcp;
 
-/// <summary>
-/// Unit tests for <see cref="ToolRegistry"/> — validates that all 23 tools are correctly registered
-/// and that their schema definitions are consistent with <see cref="McpConstants"/>.
-/// </summary>
 public sealed class ToolRegistryTests
 {
     private readonly ToolRegistry _registry = new();

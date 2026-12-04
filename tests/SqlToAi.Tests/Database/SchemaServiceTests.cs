@@ -19,7 +19,6 @@ public sealed class SchemaServiceTests
     [Fact]
     public async Task ListDatabasesAsync_ShouldReturnAllowedDatabases_WhenQuerySucceeds()
     {
-        // Arrange
         var options = new SqlToAiOptions().WithNamedServers(TestTargets.ServerAlias);
         options.Databases.ReadWrite = [TestConstants.QualifiedDatabaseName, $"{TestTargets.ServerAlias}/SalesDb"];
         
@@ -31,10 +30,8 @@ public sealed class SchemaServiceTests
 
         var service = new SchemaService(mockFactory, accessLevelProvider, catalog, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
 
-        // Act
         var result = await service.ListDatabasesAsync(TestTargets.ServerAlias, TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.IsSuccess);
         Assert.Equal(2, result.Value.Names.Count);
         Assert.Contains(TestConstants.QualifiedDatabaseName, result.Value.Names);
@@ -109,7 +106,6 @@ public sealed class SchemaServiceTests
     [Fact]
     public async Task SearchObjectsAsync_ShouldReturnSecurityError_WhenDbBlocked()
     {
-        // Arrange
         var options = new SqlToAiOptions().WithNamedServers(TestTargets.ServerAlias);
         options.Databases.ReadWrite = ["test/SalesDb"];
         
@@ -121,10 +117,8 @@ public sealed class SchemaServiceTests
 
         var service = new SchemaService(mockFactory, accessLevelProvider, catalog, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
 
-        // Act
         var result = await service.SearchObjectsAsync("test/BlockedDb", "cust", null, null, TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.IsFailure);
         Assert.Equal(SqlToAiError.SafetyCheckFailedCode, result.Error.Code);
     }
@@ -132,7 +126,6 @@ public sealed class SchemaServiceTests
     [Fact]
     public async Task SearchObjectsAsync_ShouldReturnMarkdownTable_WhenSucceeds()
     {
-        // Arrange
         var options = new SqlToAiOptions().WithNamedServers(TestTargets.ServerAlias);
         options.Databases.ReadWrite = [TestConstants.QualifiedDatabaseName];
         
@@ -144,10 +137,8 @@ public sealed class SchemaServiceTests
 
         var service = new SchemaService(mockFactory, accessLevelProvider, catalog, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
 
-        // Act
         var result = await service.SearchObjectsAsync(TestConstants.QualifiedDatabaseName, "cust", null, null, TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.IsSuccess);
         Assert.Contains("Customers", result.Value);
         Assert.Contains("USER_TABLE", result.Value);
@@ -156,7 +147,6 @@ public sealed class SchemaServiceTests
     [Fact]
     public async Task GetSchemaAsync_ShouldReturnTableSchema_WhenObjectIsTable()
     {
-        // Arrange
         var options = new SqlToAiOptions().WithNamedServers(TestTargets.ServerAlias);
         options.Databases.ReadWrite = [TestConstants.QualifiedDatabaseName];
         
@@ -168,10 +158,8 @@ public sealed class SchemaServiceTests
 
         var service = new SchemaService(mockFactory, accessLevelProvider, catalog, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
 
-        // Act
         var result = await service.GetSchemaAsync(TestConstants.QualifiedDatabaseName, "dbo.Customers", TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.IsSuccess);
         Assert.Contains("# Schema for Table/View: `dbo.Customers`", result.Value);
         Assert.Contains("CustomerId", result.Value);
@@ -182,7 +170,6 @@ public sealed class SchemaServiceTests
     [Fact]
     public async Task GetSchemaAsync_ShouldReturnRoutineSchema_WhenObjectIsProcedure()
     {
-        // Arrange
         var options = new SqlToAiOptions().WithNamedServers(TestTargets.ServerAlias);
         options.Databases.ReadWrite = [TestConstants.QualifiedDatabaseName];
         
@@ -194,10 +181,8 @@ public sealed class SchemaServiceTests
 
         var service = new SchemaService(mockFactory, accessLevelProvider, catalog, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
 
-        // Act
         var result = await service.GetSchemaAsync(TestConstants.QualifiedDatabaseName, "dbo.GetCustomersProc", TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.IsSuccess);
         Assert.Contains("# DDL Definition for Stored Procedure/Function: `dbo.GetCustomersProc`", result.Value);
         Assert.Contains("CREATE PROCEDURE GetCustomers", result.Value);
@@ -206,7 +191,6 @@ public sealed class SchemaServiceTests
     [Fact]
     public async Task GetSchemaAsync_ShouldIncludeViewDefinition_WhenObjectIsView()
     {
-        // Arrange
         var options = new SqlToAiOptions().WithNamedServers(TestTargets.ServerAlias);
         options.Databases.ReadWrite = [TestConstants.QualifiedDatabaseName];
 
@@ -218,10 +202,9 @@ public sealed class SchemaServiceTests
 
         var service = new SchemaService(mockFactory, accessLevelProvider, catalog, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
 
-        // Act
         var result = await service.GetSchemaAsync(TestConstants.QualifiedDatabaseName, "dbo.CustomersView", TestContext.Current.CancellationToken);
 
-        // Assert — views get both the column list (like tables) and their SQL body (like routines).
+        // Views get both the column list (like tables) and their SQL body (like routines).
         Assert.True(result.IsSuccess);
         Assert.Contains("# Schema for Table/View: `dbo.CustomersView`", result.Value);
         Assert.Contains("CustomerId", result.Value);
@@ -234,7 +217,6 @@ public sealed class SchemaServiceTests
     [Fact]
     public async Task SearchObjectsAsync_WithNullObjectType_ShouldReturnAllMatchingObjects()
     {
-        // Arrange
         var options = new SqlToAiOptions().WithNamedServers(TestTargets.ServerAlias);
         options.Databases.ReadWrite = [TestConstants.QualifiedDatabaseName];
 
@@ -246,10 +228,8 @@ public sealed class SchemaServiceTests
 
         var service = new SchemaService(mockFactory, accessLevelProvider, catalog, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
 
-        // Act — no objectType filter; all types should be returned
         var result = await service.SearchObjectsAsync(TestConstants.QualifiedDatabaseName, "cust", null, null, TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.IsSuccess);
         Assert.Contains("Customers", result.Value);
     }
@@ -257,7 +237,6 @@ public sealed class SchemaServiceTests
     [Fact]
     public async Task SearchObjectsAsync_WithObjectTypeFilter_ShouldPassFilterToQuery()
     {
-        // Arrange
         var options = new SqlToAiOptions().WithNamedServers(TestTargets.ServerAlias);
         options.Databases.ReadWrite = [TestConstants.QualifiedDatabaseName];
 
@@ -269,11 +248,10 @@ public sealed class SchemaServiceTests
 
         var service = new SchemaService(mockFactory, accessLevelProvider, catalog, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
 
-        // Act — pass "USER_TABLE" as objectType; mock DB returns Customers (USER_TABLE),
-        // so we verify the call succeeds (SQL filter correctness is tested by the mock SQL).
+        // The mock DB returns Customers (USER_TABLE), so this only verifies the call succeeds;
+        // the SQL filter itself is covered by the mock's SQL dispatch.
         var result = await service.SearchObjectsAsync(TestConstants.QualifiedDatabaseName, "cust", null, "USER_TABLE", TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.IsSuccess);
         Assert.Contains("Customers", result.Value);
     }
@@ -283,8 +261,7 @@ public sealed class SchemaServiceTests
     [Fact]
     public async Task GetSchemaAsync_WithMoreThan200Columns_ShouldRenderAllColumns()
     {
-        // Arrange — verifies there is no hidden column-count limit anywhere in the
-        // rendering pipeline; sys.columns itself has no TOP/limit in its query.
+        // Pins that no column-count limit exists anywhere in the rendering pipeline.
         var options = new SqlToAiOptions().WithNamedServers(TestTargets.ServerAlias);
         options.Databases.ReadWrite = [TestConstants.QualifiedDatabaseName];
 
@@ -296,10 +273,9 @@ public sealed class SchemaServiceTests
 
         var service = new SchemaService(mockFactory, accessLevelProvider, catalog, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
 
-        // Act — the mock returns 250 columns for any table named "WideTable"
+        // The mock returns 250 columns for any table named "WideTable".
         var result = await service.GetSchemaAsync(TestConstants.QualifiedDatabaseName, "dbo.WideTable", TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.IsSuccess);
         Assert.Contains("Column1", result.Value);
         Assert.Contains("Column250", result.Value);

@@ -10,21 +10,8 @@ using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// Unit tests for <see cref="IndexSuggestionService"/>, exercising parameter
-/// validation, security guards, Markdown rendering for the happy path, graceful
-/// degradation on the <c>VIEW SERVER STATE</c> permission error, the
-/// TD-003-refactored <see cref="PerformanceMeasurementService.IsPermissionError"/>
-/// helper, and the args-record defaults. DMV rows are fed through a
-/// in-memory <see cref="DbDataReader"/> supplied by a fake connection factory
-/// — no real SQL Server is required.
-/// </summary>
 public sealed class IndexSuggestionServiceTests
 {
-    // -------------------------------------------------------------------------
-    // Builders
-    // -------------------------------------------------------------------------
-
     private static IndexSuggestionService BuildService(
         bool isAllowed = true,
         AccessLevel accessLevel = AccessLevel.ReadOnly,
@@ -49,10 +36,6 @@ public sealed class IndexSuggestionServiceTests
             Options.Create(options),
             NullLogger<IndexSuggestionService>.Instance);
     }
-
-    // -------------------------------------------------------------------------
-    // Tests 1-3: input validation
-    // -------------------------------------------------------------------------
 
     [Fact]
     public async Task SuggestIndexesAsync_DatabaseNameEmpty_ReturnsInvalidParametersError()
@@ -85,10 +68,6 @@ public sealed class IndexSuggestionServiceTests
         Assert.Equal(SqlToAiError.InvalidParametersCode, result.Error.Code);
     }
 
-    // -------------------------------------------------------------------------
-    // Tests 4-5: security checks
-    // -------------------------------------------------------------------------
-
     [Fact]
     public async Task SuggestIndexesAsync_DatabaseNotInWhitelist_ReturnsSafetyCheckFailedError()
     {
@@ -108,10 +87,6 @@ public sealed class IndexSuggestionServiceTests
         Assert.True(result.IsFailure);
         Assert.Equal(SqlToAiError.SafetyCheckFailedCode, result.Error.Code);
     }
-
-    // -------------------------------------------------------------------------
-    // Test 6: happy path - renders Markdown with score, columns, last-seek, restart hint
-    // -------------------------------------------------------------------------
 
     [Fact]
     public async Task SuggestIndexesAsync_QueryReturnsRows_RendersMarkdownWithScoreAndRestartHint()
@@ -151,8 +126,7 @@ public sealed class IndexSuggestionServiceTests
         Assert.Contains("| Seeks |", md);
         Assert.Contains("| Scans |", md);
         Assert.Contains("| Last Seek |", md);
-        // 45230 * 10.5 * 25 = 11876_250.0 / 10.5 = actually score is 10.5 * 25 * 45242 = 11876025
-        // The exact value is 10.5 * 25 * 45242 = 11876025
+        // Score = AvgTotalUserCost * AvgUserImpact * (UserSeeks + UserScans) = 10.5 * 25 * 45242
         Assert.Contains("11876025", md);
         Assert.Contains("[dbo].[Orders]", md);
         Assert.Contains("2, 3", md);
@@ -162,10 +136,6 @@ public sealed class IndexSuggestionServiceTests
         Assert.Contains("12", md);
         Assert.Contains("2026-08-03", md);
     }
-
-    // -------------------------------------------------------------------------
-    // Test (fix-01): Top-N semantics per index_handle - all columns preserved
-    // -------------------------------------------------------------------------
 
     [Fact]
     public async Task SuggestIndexesAsync_MultipleHandlesWithDifferentColumnCounts_AllColumnsPerHandlePreserved()
@@ -184,20 +154,16 @@ public sealed class IndexSuggestionServiceTests
         var result = await service.SuggestIndexesAsync(new IndexSuggestionArgs(TestConstants.QualifiedDatabaseName, Top: 10), TestContext.Current.CancellationToken);
         Assert.True(result.IsSuccess);
         string md = result.Value;
-        // All three handles appear.
         Assert.Contains("[dbo].[Orders]", md);
         Assert.Contains("[dbo].[OrderItems]", md);
         Assert.Contains("[dbo].[Customers]", md);
-        // Handle 1: 2 EQUALITY columns preserved.
         Assert.Contains("2, 3", md);
-        // Handle 2: 2 EQUALITY + 3 INCLUDE columns all preserved (regression guard).
+        // Regression guard: all five columns of the second handle survive.
         Assert.Contains("10, 11", md);
         Assert.Contains("12, 13, 14", md);
-        // Handle 3: one column in each bucket.
         Assert.Contains("20", md);
         Assert.Contains("21", md);
         Assert.Contains("22", md);
-        // Markdown structure smoke test.
         Assert.Contains("| Score |", md);
         Assert.Contains("| Table |", md);
         Assert.Contains("| Equality Columns |", md);
@@ -208,10 +174,6 @@ public sealed class IndexSuggestionServiceTests
         Assert.Contains("| Last Seek |", md);
         Assert.Contains("since the last SQL Server restart", md);
     }
-
-    // -------------------------------------------------------------------------
-    // Test 7: table_name filter - passed as LIKE parameter
-    // -------------------------------------------------------------------------
 
     [Fact]
     public async Task SuggestIndexesAsync_TableNameFilter_PassedAsLikeParameter()
@@ -227,7 +189,7 @@ public sealed class IndexSuggestionServiceTests
         DbParameter? tableParam = null;
         foreach (DbParameter p in paramsCmd!.Parameters)
         {
-            // Normalize the SQL parameter prefix for the assertions.
+            // The binder prefixes parameter names with '@'.
             string name = p.ParameterName.TrimStart('@');
             if (string.Equals(name, "TableName", StringComparison.OrdinalIgnoreCase))
             {
@@ -239,10 +201,6 @@ public sealed class IndexSuggestionServiceTests
         Assert.NotNull(tableParam);
         Assert.Equal("Orders", (string)tableParam!.Value!);
     }
-
-    // -------------------------------------------------------------------------
-    // Test 8: top filter - passed as FetchNext parameter
-    // -------------------------------------------------------------------------
 
     [Fact]
     public async Task SuggestIndexesAsync_TopFilter_PassedAsFetchNextParameter()
@@ -269,10 +227,6 @@ public sealed class IndexSuggestionServiceTests
         Assert.Equal(25, (int)topParam!.Value!);
     }
 
-    // -------------------------------------------------------------------------
-    // Test 9: graceful degradation on VIEW SERVER STATE permission error
-    // -------------------------------------------------------------------------
-
     [Fact]
     public async Task SuggestIndexesAsync_PermissionDeniedSqlException_ReturnsGracefulDegradationNote()
     {
@@ -288,10 +242,6 @@ public sealed class IndexSuggestionServiceTests
         Assert.Contains("VIEW SERVER STATE", md);
     }
 
-    // -------------------------------------------------------------------------
-    // Test 10: generic SqlException - returns QueryError
-    // -------------------------------------------------------------------------
-
     [Fact]
     public async Task SuggestIndexesAsync_GenericSqlException_ReturnsQueryError()
     {
@@ -304,10 +254,6 @@ public sealed class IndexSuggestionServiceTests
         Assert.Equal(SqlToAiError.QueryErrorCode, result.Error.Code);
     }
 
-    // -------------------------------------------------------------------------
-    // Test 11: TD-003 — IsPermissionError refactored to helper still recognizes SHOWPLAN
-    // -------------------------------------------------------------------------
-
     [Fact]
     public void PerformanceMeasurementService_IsPermissionError_RefactoredToHelper_StillRecognizesShowplanError()
     {
@@ -319,14 +265,9 @@ public sealed class IndexSuggestionServiceTests
         Assert.True(PerformanceMeasurementService.IsPermissionError(byMessage, 262, "SHOWPLAN"));
         Assert.False(PerformanceMeasurementService.IsPermissionError(unrelated, 262, "SHOWPLAN"));
 
-        // And the new VIEW SERVER STATE use case works the same way
         var vssByMessage = SqlExceptionFactory.Create(number: 5000, message: "Insufficient permission for VIEW SERVER STATE");
         Assert.True(PerformanceMeasurementService.IsPermissionError(vssByMessage, 300, "VIEW SERVER STATE"));
     }
-
-    // -------------------------------------------------------------------------
-    // Test 12: IndexSuggestionArgs defaults
-    // -------------------------------------------------------------------------
 
     [Fact]
     public void SuggestIndexesArgs_DefaultsAreCorrect()
@@ -338,10 +279,6 @@ public sealed class IndexSuggestionServiceTests
         Assert.Null(args.MinScore);
         Assert.Equal(10, args.Top);
     }
-
-    // -------------------------------------------------------------------------
-    // Fake DB plumbing
-    // -------------------------------------------------------------------------
 
     private sealed record DmvColumn(int ColumnId, string ColumnUsage);
 
@@ -355,11 +292,6 @@ public sealed class IndexSuggestionServiceTests
         double AvgUserImpact,
         IReadOnlyList<DmvColumn> Columns);
 
-    /// <summary>
-    /// A <see cref="DbConnection"/> fake that returns the given DMV rows from a single
-    /// reader. If <see cref="_throwOnExecuteReader"/> is set, it is thrown on
-    /// <c>ExecuteReaderAsync</c> to simulate server-side failures (e.g. permission errors).
-    /// </summary>
     private sealed class DmvMockConnectionFactory(
         IReadOnlyList<DmvRow> rows,
         Exception? throwOnExecuteReader) : IDatabaseConnectionFactory
@@ -369,9 +301,6 @@ public sealed class IndexSuggestionServiceTests
 
         public FakeDbConnection? LastConnection { get; private set; }
 
-        /// <summary>The most recent <see cref="FakeDbCommand"/> passed to <c>ExecuteReader</c> —
-        /// lets tests inspect the bound parameters (the binder prefixes the names with <c>@</c>, but
-        /// tests strip that prefix when looking up by property name).</summary>
         public FakeDbCommand? LastReaderCommand { get; private set; }
 
         public DbConnection CreateConnection(string? databaseName)

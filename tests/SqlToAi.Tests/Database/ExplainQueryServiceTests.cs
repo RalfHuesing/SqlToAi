@@ -94,10 +94,6 @@ public sealed class ExplainQueryServiceTests
         return (service, execService);
     }
 
-    // =========================================================================
-    // 1. Target resolution before any connection
-    // =========================================================================
-
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
@@ -156,10 +152,6 @@ public sealed class ExplainQueryServiceTests
         Assert.Equal(error.Code, result.Error.Code);
         Assert.Equal(0, exec.CallCount);
     }
-
-    // =========================================================================
-    // 2. Statement allowlist before any connection
-    // =========================================================================
 
     [Theory]
     [InlineData("")]
@@ -241,10 +233,6 @@ public sealed class ExplainQueryServiceTests
         Assert.Equal(0, access.CallCount);
     }
 
-    // =========================================================================
-    // 3. Access levels (None rejected before execution; SchemaOnly, Anonymized, ReadOnly, ReadWrite allowed)
-    // =========================================================================
-
     [Fact]
     public async Task ExplainQuery_AccessLevelNone_RejectedWithSafetyCheckFailed_WithoutShowplanConnection()
     {
@@ -275,10 +263,6 @@ public sealed class ExplainQueryServiceTests
         Assert.Equal("estimated", result.Value.PlanKind);
         Assert.Equal(level, exec.LastLevel);
     }
-
-    // =========================================================================
-    // 4. Execution and Parsing orchestration
-    // =========================================================================
 
     [Fact]
     public async Task ExplainQuery_ValidQueryAndParameters_PassedToShowplanExecutionAndParsed()

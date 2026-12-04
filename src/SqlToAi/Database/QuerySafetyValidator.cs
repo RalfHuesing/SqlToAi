@@ -7,7 +7,6 @@ namespace SqlToAi.Database;
 // from this one result, so the guard and the connection cannot disagree.
 public sealed record QuerySafetyCheckResult(AccessLevel AccessLevel, bool IsWriteAllowed)
 {
-    // Preserve the caller's immutable target for downstream operations.
     public DatabaseTargetContext? Target { get; init; }
 
     public AccessLevel LoginLevel { get; init; } = AccessLevel;
@@ -65,7 +64,6 @@ internal sealed class QuerySafetyValidator : IQuerySafetyValidator
             return SqlToAiError.InvalidParameters("Query must not be empty.");
         }
 
-        // Reject database context switching via USE statements across all access levels.
         if (SqlUseStatementDetector.ContainsUseStatement(query))
         {
             return SqlToAiError.SafetyCheckFailed("Switching database context via USE statement is not permitted; specify the target database in the tool arguments.");
@@ -96,7 +94,6 @@ internal sealed class QuerySafetyValidator : IQuerySafetyValidator
                 "The query contains mutating SQL statements (e.g. INSERT, UPDATE, DELETE, MERGE, DDL, EXEC) and was rejected in read-only mode.");
         }
 
-        // Script batches allow multiple statements; single-query calls retain their boundary.
         if (rejectMultipleStatements && SqlMultiStatementDetector.ContainsMultipleStatements(query))
         {
             return SqlToAiError.MultipleStatementsForbidden();

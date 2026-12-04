@@ -169,17 +169,14 @@ public sealed class MetadataProviderTests
     [Fact]
     public async Task GetTableDescriptionAsync_ShouldReturnNull_WhenDisabled()
     {
-        // Arrange
         var options = new SqlToAiOptions().WithNamedServers(ServerAlias);
         options.Servers[ServerAlias].MetadataProvider.Enabled = false;
 
         var mockFactory = new DummyConnectionFactory();
         var provider = new MetadataProvider(mockFactory, Options.Create(options), NullLogger<MetadataProvider>.Instance);
 
-        // Act
         var desc = await provider.GetTableDescriptionAsync(TestDbTarget, AccessLevel.ReadOnly, "dbo.Customers", TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.Null(desc);
         Assert.Equal(0, mockFactory.ConnectionCreatedCount);
     }
@@ -187,7 +184,6 @@ public sealed class MetadataProviderTests
     [Fact]
     public async Task GetTableDescriptionAsync_ShouldReturnDescription_WhenEnabled()
     {
-        // Arrange
         var options = new SqlToAiOptions().WithNamedServers(ServerAlias);
         options.Servers[ServerAlias].MetadataProvider.Enabled = true;
 
@@ -195,10 +191,8 @@ public sealed class MetadataProviderTests
         var mockFactory = new DummyConnectionFactory(mockConn);
         var provider = new MetadataProvider(mockFactory, Options.Create(options), NullLogger<MetadataProvider>.Instance);
 
-        // Act
         var desc = await provider.GetTableDescriptionAsync(TestDbTarget, AccessLevel.ReadOnly, "dbo.Customers", TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.Equal("Test Table Description", desc);
         Assert.Equal(1, mockFactory.ConnectionCreatedCount);
     }
@@ -206,7 +200,6 @@ public sealed class MetadataProviderTests
     [Fact]
     public async Task GetColumnDescriptionsAsync_ShouldReturnDescriptions_WhenEnabled()
     {
-        // Arrange
         var options = new SqlToAiOptions().WithNamedServers(ServerAlias);
         options.Servers[ServerAlias].MetadataProvider.Enabled = true;
 
@@ -219,10 +212,8 @@ public sealed class MetadataProviderTests
         var mockFactory = new DummyConnectionFactory(mockConn);
         var provider = new MetadataProvider(mockFactory, Options.Create(options), NullLogger<MetadataProvider>.Instance);
 
-        // Act
         var result = await provider.GetColumnDescriptionsAsync(TestDbTarget, AccessLevel.ReadOnly, "dbo.Customers", TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.Equal(2, result.Count);
         Assert.Equal("Primary Key", result["Id"]);
         Assert.Equal("Customer Name", result["Name"]);
@@ -231,18 +222,15 @@ public sealed class MetadataProviderTests
     [Fact]
     public void CreateConnection_ShouldUseConfiguredDatabase_WhenDatabaseIsSpecified()
     {
-        // Arrange
         var options = new SqlToAiOptions().WithNamedServers(ServerAlias);
         options.Servers[ServerAlias].MetadataProvider.Enabled = true;
         options.Servers[ServerAlias].MetadataProvider.Database = "CustomMetadataDb";
 
         var mockFactory = new DummyConnectionFactory();
 
-        // Act
         using var connection = SecondaryConnectionBuilder.CreateForOwner(
             Target, AccessLevel.ReadOnly, options.Servers[ServerAlias], options.Servers[ServerAlias].MetadataProvider, SecondaryConnectionBuilder.MetadataApplicationName, mockFactory);
 
-        // Assert
         Assert.NotNull(connection);
         Assert.Equal(1, mockFactory.ConnectionCreatedCount);
         Assert.Equal("CustomMetadataDb", mockFactory.LastDatabaseName);
@@ -251,7 +239,6 @@ public sealed class MetadataProviderTests
     [Fact]
     public async Task GetTableDescriptionAsync_ShouldStripSchemaPrefix_WhenCustomQueryIsUsed()
     {
-        // Arrange
         var options = new SqlToAiOptions().WithNamedServers(ServerAlias);
         options.Servers[ServerAlias].MetadataProvider.Enabled = true;
         options.Servers[ServerAlias].MetadataProvider.TableMetadataQuery = "SELECT Description FROM TableMetadata WHERE TableName = @TableName";
@@ -262,10 +249,8 @@ public sealed class MetadataProviderTests
 
         LastTableNameParameter = null;
 
-        // Act
         var desc = await provider.GetTableDescriptionAsync(TestDbTarget, AccessLevel.ReadOnly, "dbo.Customers", TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.Equal("Metadata description", desc);
         Assert.Equal("Customers", LastTableNameParameter);
     }
@@ -273,7 +258,6 @@ public sealed class MetadataProviderTests
     [Fact]
     public async Task GetColumnDescriptionsAsync_ShouldStripSchemaPrefix_WhenCustomQueryIsUsed()
     {
-        // Arrange
         var options = new SqlToAiOptions().WithNamedServers(ServerAlias);
         options.Servers[ServerAlias].MetadataProvider.Enabled = true;
         options.Servers[ServerAlias].MetadataProvider.ColumnMetadataQuery = "SELECT ColumnName, Description FROM ColumnMetadata WHERE TableName = @TableName";
@@ -284,10 +268,8 @@ public sealed class MetadataProviderTests
 
         LastTableNameParameter = null;
 
-        // Act
         var result = await provider.GetColumnDescriptionsAsync(TestDbTarget, AccessLevel.ReadOnly, "dbo.Customers", TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.Single(result);
         Assert.Equal("Desc1", result["Col1"]);
         Assert.Equal("Customers", LastTableNameParameter);
@@ -296,7 +278,6 @@ public sealed class MetadataProviderTests
     [Fact]
     public void CreateConnection_ShouldUseIndividualCredentials_WhenServerIsSpecified()
     {
-        // Arrange
         var options = new SqlToAiOptions().WithNamedServers(ServerAlias);
         var metadata = options.Servers[ServerAlias].MetadataProvider;
         metadata.Enabled = true;
@@ -308,11 +289,9 @@ public sealed class MetadataProviderTests
 
         var mockFactory = new DummyConnectionFactory();
 
-        // Act
         using var connection = (SqlConnection)SecondaryConnectionBuilder.CreateForOwner(
             Target, AccessLevel.ReadOnly, options.Servers[ServerAlias], metadata, SecondaryConnectionBuilder.MetadataApplicationName, mockFactory);
 
-        // Assert
         Assert.NotNull(connection);
         Assert.Contains("Data Source=custom-metadata-server", connection.ConnectionString);
         Assert.Contains("Initial Catalog=CustomMetadataDb", connection.ConnectionString);
@@ -324,7 +303,6 @@ public sealed class MetadataProviderTests
     [Fact]
     public void CreateConnection_ShouldUseIntegratedSecurity_WhenEnabledForMetadata()
     {
-        // Arrange
         var options = new SqlToAiOptions().WithNamedServers(ServerAlias);
         var metadata = options.Servers[ServerAlias].MetadataProvider;
         metadata.Enabled = true;
@@ -334,11 +312,9 @@ public sealed class MetadataProviderTests
 
         var mockFactory = new DummyConnectionFactory();
 
-        // Act
         using var connection = (SqlConnection)SecondaryConnectionBuilder.CreateForOwner(
             Target, AccessLevel.ReadOnly, options.Servers[ServerAlias], metadata, SecondaryConnectionBuilder.MetadataApplicationName, mockFactory);
 
-        // Assert
         Assert.NotNull(connection);
         Assert.Contains("Data Source=custom-metadata-server", connection.ConnectionString);
         Assert.Contains("Initial Catalog=CustomMetadataDb", connection.ConnectionString);
@@ -376,7 +352,6 @@ public sealed class MetadataProviderTests
     [Fact]
     public void CreateConnection_ShouldThrow_WhenMetadataServerSetButIntegratedSecurityFalseAndCredentialsMissing()
     {
-        // Arrange
         var options = new SqlToAiOptions().WithNamedServers(ServerAlias);
         var metadata = options.Servers[ServerAlias].MetadataProvider;
         metadata.Enabled = true;
@@ -388,7 +363,6 @@ public sealed class MetadataProviderTests
 
         var mockFactory = new DummyConnectionFactory();
 
-        // Act & Assert
         Assert.Throws<InvalidOperationException>(() => SecondaryConnectionBuilder.CreateForOwner(
             Target, AccessLevel.ReadOnly, options.Servers[ServerAlias], metadata, SecondaryConnectionBuilder.MetadataApplicationName, mockFactory));
     }

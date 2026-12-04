@@ -17,10 +17,8 @@ public sealed class SqlToAiOptionsTests
     [Fact]
     public async Task SqlToAiOptions_ShouldHaveDefaultValues()
     {
-        // Act
         var options = new SqlToAiOptions();
 
-        // Assert
         Assert.NotNull(options.Servers);
         Assert.Empty(options.Servers);
         Assert.NotNull(options.Logins);
@@ -146,7 +144,6 @@ public sealed class SqlToAiOptionsTests
     [Fact]
     public void SqlToAiOptions_ShouldBindFromConfiguration()
     {
-        // Arrange
         var appSettingsJson = """
         {
           "Logins": {
@@ -197,11 +194,9 @@ public sealed class SqlToAiOptionsTests
         builder.AddJsonStream(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(appSettingsJson)));
         var configuration = builder.Build();
 
-        // Act
         var options = new SqlToAiOptions();
         configuration.Bind(options);
 
-        // Assert
         Assert.True(options.Servers.ContainsKey("my-server"));
         var server = options.Servers["my-server"];
         Assert.Equal("localhost", server.Server);
@@ -241,7 +236,6 @@ public sealed class SqlToAiOptionsTests
     [Fact]
     public void ConfigurationResolver_ShouldLeaveInlineSqlUntouched()
     {
-        // Arrange
         var options = new SqlToAiOptions();
         var server = new NamedServerOptions
         {
@@ -254,10 +248,8 @@ public sealed class SqlToAiOptionsTests
         };
         options.Servers["primary"] = server;
 
-        // Act
         ConfigurationResolver.Resolve(options);
 
-        // Assert
         Assert.Equal("SELECT * FROM tables", server.MetadataProvider.TableMetadataQuery);
         Assert.Equal("SELECT * FROM columns", server.MetadataProvider.ColumnMetadataQuery);
     }
@@ -290,7 +282,6 @@ public sealed class SqlToAiOptionsTests
     public void ConfigurationResolver_ShouldThrowFileNotFoundException_WhenFileDoesNotExist()
     {
         using var temp = TestTempDirectory.Create();
-        // Arrange
         var options = new SqlToAiOptions();
         options.Servers["primary"] = new NamedServerOptions
         {
@@ -301,7 +292,6 @@ public sealed class SqlToAiOptionsTests
             }
         };
 
-        // Act & Assert
         var exception = Assert.Throws<FileNotFoundException>(() => ConfigurationResolver.Resolve(options, temp.DirectoryPath));
         Assert.Equal(temp.GetPath("non-existent-script.sql"), exception.FileName);
     }
@@ -309,7 +299,6 @@ public sealed class SqlToAiOptionsTests
     [Fact]
     public void ConfigurationResolver_ShouldExpandEnvironmentVariables()
     {
-        // Arrange
         var options = new SqlToAiOptions();
         string? originalServer = Environment.GetEnvironmentVariable("TEST_ENV_VAR_SERVER");
         string? originalDatabase = Environment.GetEnvironmentVariable("TEST_ENV_VAR_DB");
@@ -325,10 +314,8 @@ public sealed class SqlToAiOptionsTests
             options.Servers["primary"] = server;
             server.MetadataProvider.Database = "%TEST_ENV_VAR_DB%_Meta";
 
-            // Act
             ConfigurationResolver.Resolve(options);
 
-            // Assert
             Assert.Equal("EnvServerName\\MSSQLSERVER", server.Server);
             Assert.Equal("EnvDbName_Meta", server.MetadataProvider.Database);
         }
@@ -342,7 +329,6 @@ public sealed class SqlToAiOptionsTests
     [Fact]
     public void ConfigurationResolver_ShouldFallbackToMachineNameWhenComputerNameEnvVarIsMissing()
     {
-        // Arrange
         var options = new SqlToAiOptions();
         var server = new NamedServerOptions
         {
@@ -355,10 +341,8 @@ public sealed class SqlToAiOptionsTests
 
         try
         {
-            // Act
             ConfigurationResolver.Resolve(options);
 
-            // Assert
             Assert.Equal($"{Environment.MachineName}\\MSSQLSERVER2022", server.Server);
         }
         finally

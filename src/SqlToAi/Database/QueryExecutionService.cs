@@ -12,23 +12,11 @@ using SqlToAi.Mcp;
 
 namespace SqlToAi.Database;
 
-/// <summary>
-/// Bundles the anonymization dependencies for <see cref="QueryExecutionService"/> to keep
-/// the constructor parameter count within architectural limits.
-/// </summary>
-/// <param name="Anonymizer">The anonymizer used for PII column masking.</param>
-/// <param name="ExclusionProvider">Optional provider that returns table/column exclusions for anonymization.</param>
-/// <param name="RuleProvider">Optional central, cross-database rule provider (see <see cref="IAnonymizationRuleProvider"/>).</param>
-/// <param name="TokenResolver">Optional resolver that substitutes previously issued anonymization tokens back into their real values before a query executes (see <see cref="IQueryTokenResolver"/>).</param>
 public sealed record AnonymizationDependencies(
     IAnonymizer Anonymizer,
     IAnonymizationRuleProvider? RuleProvider = null,
     IQueryTokenResolver? TokenResolver = null);
 
-/// <summary>
-/// Executes a single SQL statement with row limits. Writable access levels commit changes;
-/// read-only levels reject mutations and roll back. Anonymized access levels mask string results.
-/// </summary>
 public sealed partial class QueryExecutionService : IQueryExecutionService, IQueryBatchExecutor
 {
     private static readonly Action<ILogger, string, string, Exception?> LogQueryFailed =
@@ -48,7 +36,6 @@ public sealed partial class QueryExecutionService : IQueryExecutionService, IQue
     private readonly DatabaseTargetResolver _targets;
     private readonly ILogger<QueryExecutionService> _logger;
 
-    /// <summary>Initializes a new instance of <see cref="QueryExecutionService"/>.</summary>
     public QueryExecutionService(
         IDatabaseConnectionFactory connectionFactory,
         IQuerySafetyValidator querySafetyValidator,
@@ -68,7 +55,6 @@ public sealed partial class QueryExecutionService : IQueryExecutionService, IQue
         _logger = logger;
     }
 
-    /// <inheritdoc/>
     public Task<Result<QueryExecutionResult>> ExecuteQueryAsync(
         string databaseName,
         string query,
@@ -78,7 +64,6 @@ public sealed partial class QueryExecutionService : IQueryExecutionService, IQue
         return ExecuteQueryAsync(databaseName, query, requestedRowLimit, parameters: null, cancellationToken);
     }
 
-    /// <inheritdoc/>
     public async Task<Result<QueryExecutionResult>> ExecuteQueryAsync(
         string databaseName,
         string query,
@@ -86,8 +71,6 @@ public sealed partial class QueryExecutionService : IQueryExecutionService, IQue
         object? parameters,
         CancellationToken cancellationToken = default)
     {
-        // Resolve the caller's qualified target once; malformed, unqualified or unknown targets
-        // are rejected with SQL-AI-0001 before any validation or database work.
         var targetResult = _targets.Resolve(databaseName);
         if (targetResult.IsFailure)
         {
@@ -95,7 +78,6 @@ public sealed partial class QueryExecutionService : IQueryExecutionService, IQue
         }
         DatabaseTargetContext target = targetResult.Value;
 
-        // 1-5. Run the shared 6-stage guardrail pipeline (single source of truth).
         var safetyResult = await _querySafetyValidator
             .ValidateTargetQuerySafetyAsync(target, query, allowSchemaOnly: false, cancellationToken)
             .ConfigureAwait(false);
@@ -106,17 +88,14 @@ public sealed partial class QueryExecutionService : IQueryExecutionService, IQue
         var accessLevel = safetyResult.Value.AccessLevel;
         var writeAllowed = safetyResult.Value.IsWriteAllowed;
 
-        // 6. Resolve effective row limit (caller request capped by configured maximum)
         int effectiveLimit = requestedRowLimit.HasValue
             ? Math.Min(requestedRowLimit.Value, _options.MaxRowLimit)
             : _options.DefaultRowLimit;
 
         bool anonymize = accessLevel.RequiresAnonymization();
 
-        // Detokenization runs only for anonymized databases (the only place tokens are ever
-        // issued) and after the safety/multi-statement checks above, so it substitutes literal
-        // values only — it never changes the query's structure. Resolution is scoped to the
-        // resolved target, so foreign tokens stay literal SQL text.
+        // Detokenization runs only for anonymized databases and after the safety checks above, so it
+        // substitutes literal values only and never changes the query's structure.
         string effectiveQuery = anonymize && _queryTokenResolver != null
             ? _queryTokenResolver.ResolveTokens(query, target)
             : query;

@@ -8,9 +8,6 @@ using SqlToAi.Security;
 
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// Unit tests for <see cref="SchemaService"/> detail queries (ForeignKeys, Indexes, Constraints, Triggers, References, Parameters).
-/// </summary>
 public sealed class SchemaServiceDetailsTests
 {
     private static SchemaService BuildService(SqlToAiOptions? options = null, DummyConnectionFactory? factory = null)

@@ -2,10 +2,6 @@ using SqlToAi.Configuration;
 
 namespace SqlToAi.Tests.Configuration;
 
-/// <summary>
-/// Verifies that environment expansion and provider SQL-file resolution cover the per-server
-/// settings while the user-root path base and existing expansion semantics are preserved.
-/// </summary>
 public sealed class ConfigurationResolverServerTests
 {
     private static string ResolveInTempRoot(Action<SqlToAiOptions> configure, Action<string> onRoot)

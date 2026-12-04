@@ -10,23 +10,10 @@ namespace SqlToAi.Anonymization;
 
 #pragma warning disable CA1848 // Use the LoggerMessage delegates
 
-/// <summary>
-/// Implements <see cref="IAnonymizationRuleProvider"/> by loading the full central rule set from
-/// a dedicated (possibly separate-server) database and resolving the most specific matching rule
-/// per (database, schema, table, column) using SQL <c>LIKE</c>-style wildcard patterns.
-/// Rule caches are partitioned by policy owner (canonical server alias) and effective source
-/// identity (endpoint, actual source database including per-target fallback, rules table), so
-/// owners never borrow foreign cached exemptions.
-/// </summary>
 public sealed class AnonymizationRuleProvider : IAnonymizationRuleProvider, IRefreshableCache
 {
-    /// <summary>
-    /// Cache identity for one rule load. <see cref="PolicyOwner"/> is the canonical server alias,
-    /// so aliases remain distinct owners even when they point at the same endpoint.
-    /// <see cref="Endpoint"/> and <see cref="SourceDatabase"/> capture
-    /// the effective source including per-target fallback databases, and <see cref="RulesTable"/>
-    /// the configured rule table name.
-    /// </summary>
+    // Caches are partitioned by canonical server alias plus effective source, so aliases stay distinct owners even on
+    // the same endpoint and owners never borrow foreign cached exemptions.
     private sealed record RuleCacheKey(string PolicyOwner, string Endpoint, string SourceDatabase, string RulesTable);
 
     private readonly IDatabaseConnectionFactory _connectionFactory;
@@ -36,7 +23,6 @@ public sealed class AnonymizationRuleProvider : IAnonymizationRuleProvider, IRef
     private readonly TtlCache<RuleCacheKey, IReadOnlyList<AnonymizationRule>> _cache = new();
     private DatabaseTargetResolver? _targets;
 
-    /// <summary>Initializes a new instance of the <see cref="AnonymizationRuleProvider"/> class.</summary>
     public AnonymizationRuleProvider(
         IDatabaseConnectionFactory connectionFactory,
         IOptions<SqlToAiOptions> options,
@@ -45,11 +31,7 @@ public sealed class AnonymizationRuleProvider : IAnonymizationRuleProvider, IRef
     {
     }
 
-    /// <summary>
-    /// Test seam: <paramref name="dedicatedConnectionFactory"/> substitutes the physical connection
-    /// for dedicated secondary sources so owner-scoped loads can be verified offline. The fallback
-    /// path through <see cref="IDatabaseConnectionFactory"/> is unaffected.
-    /// </summary>
+    // Test seam: replaces the physical connection for dedicated secondary sources.
     internal AnonymizationRuleProvider(
         IDatabaseConnectionFactory connectionFactory,
         IOptions<SqlToAiOptions> options,
@@ -117,20 +99,10 @@ public sealed class AnonymizationRuleProvider : IAnonymizationRuleProvider, IRef
         return match is not null && !match.Anonymize;
     }
 
-    /// <summary>
-    /// Drops the cached rule sets so the next lookup reloads them from the rule table. A null
-    /// <paramref name="serverAlias"/> drops all owners; otherwise only the owner with that
-    /// canonical alias. Returns the number of dropped rule sets.
-    /// </summary>
     public int Invalidate(string? serverAlias) => serverAlias is null
         ? _cache.Clear()
         : _cache.RemoveWhere(key => string.Equals(key.PolicyOwner, serverAlias, StringComparison.Ordinal));
 
-    /// <summary>
-    /// Loads the active rules through the supplied connection factory for one provider settings
-    /// slice. Load failures return an empty rule set (default masking); requested cancellation
-    /// propagates and caches nothing.
-    /// </summary>
     private async Task<IReadOnlyList<AnonymizationRule>> LoadRulesFromAsync(
         Func<DbConnection> createConnection,
         AnonymizationRulesOptions rules,
@@ -212,10 +184,6 @@ public sealed class AnonymizationRuleProvider : IAnonymizationRuleProvider, IRef
 
     private DatabaseTargetResolver Targets() => _targets ??= new DatabaseTargetResolver(_options);
 
-    /// <summary>
-    /// Detects the optional SchemaPattern column. Lookup failures propagate to the loader so it
-    /// can keep default masking active; requested cancellation propagates to the caller.
-    /// </summary>
     private async Task<bool> HasSchemaPatternColumnAsync(DbConnection connection, AnonymizationRulesOptions rules, CancellationToken cancellationToken)
     {
         const string checkSql = "SELECT CASE WHEN COL_LENGTH(@TableName, 'SchemaPattern') IS NOT NULL THEN 1 ELSE 0 END";
@@ -226,14 +194,8 @@ public sealed class AnonymizationRuleProvider : IAnonymizationRuleProvider, IRef
                 commandTimeout: rules.CommandTimeoutSeconds);
     }
 
-    /// <summary>
-    /// Picks the most specific active rule matching all four dimensions.
-    /// </summary>
-    /// <remarks>
-    /// A rule dominates another when its specificity is at least equal in all four dimensions
-    /// and greater in one. Among non-dominated rules, protective rules win; weighted specificity
-    /// provides a deterministic final tie-break.
-    /// </remarks>
+    // A rule dominates another when it is at least as specific in all four dimensions and more specific in one. Among
+    // non-dominated rules, protective rules win; weighted specificity is the deterministic final tie-break.
     private static AnonymizationRule? FindMostSpecificMatch(
         IReadOnlyList<AnonymizationRule> rules, string databaseName, string schemaName, string tableName, string columnName)
     {
@@ -257,10 +219,6 @@ public sealed class AnonymizationRuleProvider : IAnonymizationRuleProvider, IRef
             : tieBreakCandidates.OrderByDescending(m => WeightedScore(m.Scores)).First().Rule;
     }
 
-    /// <summary>
-    /// Filters to active rules whose four patterns all match, paired with their per-dimension
-    /// <see cref="LikePatternMatcher.SpecificityScore"/> tuple.
-    /// </summary>
     private static List<(AnonymizationRule Rule, int[] Scores)> GetMatchingRulesWithScores(
         IReadOnlyList<AnonymizationRule> rules, string databaseName, string schemaName, string tableName, string columnName)
     {
@@ -292,10 +250,6 @@ public sealed class AnonymizationRuleProvider : IAnonymizationRuleProvider, IRef
         LikePatternMatcher.IsMatch(tableName, rule.TablePattern) &&
         LikePatternMatcher.IsMatch(columnName, rule.ColumnPattern);
 
-    /// <summary>
-    /// Returns the Pareto-maximal ("non-dominated") subset of <paramref name="matches"/> — the
-    /// rules that no other matching rule dominates in every dimension (see <see cref="Dominates"/>).
-    /// </summary>
     private static List<(AnonymizationRule Rule, int[] Scores)> GetNonDominated(
         List<(AnonymizationRule Rule, int[] Scores)> matches)
     {
@@ -324,10 +278,6 @@ public sealed class AnonymizationRuleProvider : IAnonymizationRuleProvider, IRef
         return false;
     }
 
-    /// <summary>
-    /// Returns whether <paramref name="x"/> Pareto-dominates <paramref name="y"/>: at least as
-    /// specific in every dimension and strictly more specific in at least one.
-    /// </summary>
     private static bool Dominates(int[] x, int[] y)
     {
         bool strictlyGreaterInSomeDimension = false;
@@ -345,9 +295,7 @@ public sealed class AnonymizationRuleProvider : IAnonymizationRuleProvider, IRef
         return strictlyGreaterInSomeDimension;
     }
 
-    /// <summary>
-    /// Weights apply only to the final tie-break between equally protective, non-dominated rules.
-    /// </summary>
+    // Weights apply only to the final tie-break between equally protective, non-dominated rules.
     private const int DatabaseDimensionWeight = 1000;
     private const int SchemaDimensionWeight = 100;
     private const int TableDimensionWeight = 10;

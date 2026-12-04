@@ -10,21 +10,10 @@ using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// M2.3 acceptance: alternate and concurrent same-raw-name targets through query execution and
-/// validation use the right endpoint, access level, masking rules and token scope. Uses the real
-/// guard pipeline (real <see cref="QuerySafetyValidator"/> + real <see cref="AccessLevelProvider"/>),
-/// a real <see cref="TokenVault"/>/<see cref="Anonymizer"/>/<see cref="QueryTokenResolver"/> chain
-/// and target-aware database doubles with distinct rows per owner — not mocked booleans alone.
-/// </summary>
 public sealed class QueryExecutionServiceTargetIsolationTests
 {
     private const string TestTarget = TestConstants.QualifiedDatabaseName;
     private const string ProdTarget = TestConstants.AlternateQualifiedDatabaseName;
-
-    // -------------------------------------------------------------------------
-    // Direct-service target resolution: invalid inputs never touch a connection.
-    // -------------------------------------------------------------------------
 
     [Theory]
     [InlineData("DemoDB")]           // unqualified raw name
@@ -91,10 +80,6 @@ public sealed class QueryExecutionServiceTargetIsolationTests
         Assert.Empty(factory.CreatedTargets);
     }
 
-    // -------------------------------------------------------------------------
-    // Canonical alias resolution: case-variant alias input resolves to one owner.
-    // -------------------------------------------------------------------------
-
     [Fact]
     public async Task ExecuteQueryAsync_CanonicalizesAliasCase_AndReachesRawPhysicalDatabase()
     {
@@ -110,10 +95,6 @@ public sealed class QueryExecutionServiceTargetIsolationTests
         // The canonical owner is ReadOnlyAnonymized, so the value is tokenized, not raw.
         Assert.StartsWith(options.Anonymizer.Tokenization.Prefix, ExtractColumnValue(result.Value.Data, "Secret"), StringComparison.Ordinal);
     }
-
-    // -------------------------------------------------------------------------
-    // Alternating same-raw-name owners: distinct rights, rows and rules per target.
-    // -------------------------------------------------------------------------
 
     [Fact]
     public async Task AlternatingSameRawNameTargets_KeepRightsRowsAndRulesSeparate()
@@ -184,29 +165,25 @@ public sealed class QueryExecutionServiceTargetIsolationTests
         Assert.Equal(12, factory.CreatedTargets.Count(target => target.QualifiedName == TestTarget));
     }
 
-    // -------------------------------------------------------------------------
-    // Token scoping through the real vault: own tokens substitute, foreign stay literal.
-    // -------------------------------------------------------------------------
-
     [Fact]
     public async Task OwnTokenSubstitutes_ForeignTokenStaysLiteral_InSupportedQueryLiteralPath()
     {
         var (options, factory) = BuildIsolationEnvironment();
         var service = BuildExecutionService(options, factory);
 
-        // 1. Egress on the test owner mints a scoped token for the anonymized value.
+        // Egress on the test owner mints a scoped token for the anonymized value.
         var egress = await service.ExecuteQueryAsync(TestTarget, "SELECT Secret FROM T", null, TestContext.Current.CancellationToken);
         Assert.True(egress.IsSuccess);
         string token = ExtractColumnValue(egress.Value.Data, "Secret");
         Assert.StartsWith(options.Anonymizer.Tokenization.Prefix, token, StringComparison.Ordinal);
 
-        // 2. Ingress on the same owner substitutes the token back to the real value.
+        // Ingress on the same owner substitutes the token back to the real value.
         await service.ExecuteQueryAsync(TestTarget, $"SELECT * FROM T WHERE Secret = '{token}'", null, TestContext.Current.CancellationToken);
         Assert.Equal(
             "SELECT * FROM T WHERE Secret = 'test-row'",
             factory.LastConnection?.LastCommand?.CommandText);
 
-        // 3. The same token in the prod owner's scope is foreign and stays literal SQL text.
+        // The same token in the prod owner's scope is foreign and stays literal SQL text.
         await service.ExecuteQueryAsync(ProdTarget, $"SELECT * FROM T WHERE Secret = '{token}'", null, TestContext.Current.CancellationToken);
         Assert.Equal(
             $"SELECT * FROM T WHERE Secret = '{token}'",
@@ -228,10 +205,6 @@ public sealed class QueryExecutionServiceTargetIsolationTests
         Assert.Equal("exempt-test-value", exempt);
         Assert.StartsWith(options.Anonymizer.Tokenization.Prefix, secret, StringComparison.Ordinal);
     }
-
-    // -------------------------------------------------------------------------
-    // Raw unusual and case-sensitive database names survive scope boundaries.
-    // -------------------------------------------------------------------------
 
     [Fact]
     public async Task RawDatabaseNameWithSlash_ReachesFactoryExactly_AndScopesTokensSeparately()
@@ -255,10 +228,6 @@ public sealed class QueryExecutionServiceTargetIsolationTests
             $"SELECT * FROM T WHERE Secret = '{token}'",
             factory.LastConnection?.LastCommand?.CommandText);
     }
-
-    // -------------------------------------------------------------------------
-    // Helpers.
-    // -------------------------------------------------------------------------
 
     private static (SqlToAiOptions Options, TargetRowsConnectionFactory Factory) BuildIsolationEnvironment(bool withProdRows = true)
     {

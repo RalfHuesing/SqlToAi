@@ -2,28 +2,16 @@ using SqlToAi.Database;
 
 namespace SqlToAi.Mcp;
 
-/// <summary>
-/// Builds and returns the canonical list of all MCP tool definitions exposed by this server.
-/// This is the single source of truth for <c>tools/list</c> responses.
-/// All tool names, argument names, and type information reference <see cref="McpConstants"/>
-/// — no string literals appear here.
-/// </summary>
 public sealed class ToolRegistry
 {
     private readonly IReadOnlyList<ToolDefinition> _tools;
 
-    /// <summary>Initializes the registry and pre-builds all tool definitions.</summary>
     public ToolRegistry()
     {
         _tools = BuildTools();
     }
 
-    /// <summary>Returns the full list of registered tool definitions.</summary>
     public IReadOnlyList<ToolDefinition> GetAll() => _tools;
-
-    // -------------------------------------------------------------------------
-    // Private builders — one method per tool keeps diffs minimal
-    // -------------------------------------------------------------------------
 
     private static IReadOnlyList<ToolDefinition> BuildTools() =>
     [
@@ -424,10 +412,6 @@ public sealed class ToolRegistry
             }
         };
 
-    // -------------------------------------------------------------------------
-    // Shared parameter builders
-    // -------------------------------------------------------------------------
-
     private static ToolInputSchema NoArgs() => new()
     {
         Properties = [],
@@ -440,12 +424,6 @@ public sealed class ToolRegistry
         Description = description
     };
 
-    /// <summary>
-    /// Builds a standard "object-detail" tool that takes an <c>object_name</c> and a
-    /// <c>database</c> as required parameters. The five MCP detail tools share this
-    /// exact schema; the trigger tool has an additional <c>trigger_name</c> parameter
-    /// and therefore does not use this helper.
-    /// </summary>
     private static ToolDefinition BuildObjectDetailTool(string name, string description) => new()
     {
         Name = name,

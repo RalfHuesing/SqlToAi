@@ -9,9 +9,6 @@ using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// Covers validation preflight, rollback, command timeouts and provider error mapping.
-/// </summary>
 public sealed class QueryValidationServiceTests
 {
     [Theory]
@@ -124,11 +121,6 @@ public sealed class QueryValidationServiceTests
     [InlineData("sys.sp_executesql N'DELETE FROM Foo'")]
     public async Task ValidateQueryAsync_ShouldReject_SpExecuteSql_BeforeTouchingDatabase(string query)
     {
-        // After step-002 the production regex (audit finding 2) lives in the
-        // IQuerySafetyValidator pipeline, so this test pins the pipeline's
-        // WriteOperationBlocked error directly via the FakeQuerySafetyValidator instead of
-        // binding a real ReadOnlyGuard. The regex itself is now exercised end-to-end by
-        // dedicated QuerySafetyValidator tests (EPIC-03 / DRY-T3).
         var factory = new ValidationMockConnectionFactory();
         var service = BuildService(
             factory: factory,
@@ -141,10 +133,6 @@ public sealed class QueryValidationServiceTests
         Assert.Equal(SqlToAiError.WriteOperationBlockedCode, result.Error.Code);
         Assert.Null(factory.LastConnection);
     }
-
-    // -------------------------------------------------------------------------
-    // Tests: multi-statement detection (audit finding 4) — always enforced, write-allowed or not.
-    // -------------------------------------------------------------------------
 
     [Theory]
     [InlineData(AccessLevel.ReadOnly)]
@@ -163,10 +151,6 @@ public sealed class QueryValidationServiceTests
         Assert.Equal(SqlToAiError.MultipleStatementsForbiddenCode, result.Error.Code);
         Assert.Null(factory.LastConnection);
     }
-
-    // -------------------------------------------------------------------------
-    // Tests: transaction handling — this service must NEVER commit
-    // -------------------------------------------------------------------------
 
     [Fact]
     public async Task ValidateQueryAsync_ShouldRollBack_NeverCommit_WhenValidationSucceeds()
@@ -222,17 +206,11 @@ public sealed class QueryValidationServiceTests
         Assert.Equal(SqlToAiError.InfrastructureErrorCode, result.Error.Code);
     }
 
-    // -------------------------------------------------------------------------
-    // Tests: command timeout source (TD-001) — CommandTimeout on the SET NOEXEC ON/query/
-    // SET NOEXEC OFF commands must come from QueryExecutionOptions.CommandTimeoutSeconds
-    // (command-execution timeout), not SqlServerOptions.ConnectTimeoutSeconds (connection-open
-    // timeout). Standard appsettings.json has both at 30, so the two options must be given
-    // deliberately different values here to make a regression to the wrong source visible.
-    // -------------------------------------------------------------------------
-
     [Fact]
     public async Task ValidateQueryAsync_ShouldUseQueryExecutionCommandTimeout_NotConnectTimeout()
     {
+        // The default appsettings give both timeouts the same value, so they differ here to make a
+        // regression to the wrong source visible.
         var options = new SqlToAiOptions
         {
             QueryExecution = new QueryExecutionOptions { CommandTimeoutSeconds = 42 },
@@ -249,26 +227,13 @@ public sealed class QueryValidationServiceTests
     }
 }
 
-// -------------------------------------------------------------------------
-// Minimal DbConnection/DbTransaction/DbCommand fakes for QueryValidationService, built on the
-// shared TestSupport plumbing. Unlike QueryExecutionService, this service never reads rows — it
-// only issues ExecuteNonQueryAsync calls (SET NOEXEC ON / the query itself / SET NOEXEC OFF)
-// inside a transaction it always rolls back — so no data-reader dispatch is needed here.
-// -------------------------------------------------------------------------
-
 internal sealed class ValidationMockConnectionFactory(Exception? throwOnExecute = null) : IDatabaseConnectionFactory
 {
     public System.Data.Common.DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Domain.AccessLevel level, bool pooling = true) => CreateConnection(target.DatabaseName);
     public SqlToAi.Domain.Result<System.Data.Common.DbConnection> CreateCatalogConnection(string? serverAlias, SqlToAi.Domain.AccessLevel level) => throw new NotSupportedException();
 
-    /// <summary>The most recently created connection — lets tests inspect its transaction.</summary>
     public FakeDbConnection? LastConnection { get; private set; }
 
-    /// <summary>
-    /// <see cref="DbCommand.CommandTimeout"/> observed on every command at the moment it executes
-    /// (SET NOEXEC ON, the query itself, SET NOEXEC OFF, in that order) — lets tests verify which
-    /// options source fed <c>CommandTimeout</c> without depending on internals of the service.
-    /// </summary>
     public List<int> ObservedCommandTimeouts { get; } = [];
 
     public DbConnection CreateConnection(string? databaseName)

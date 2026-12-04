@@ -25,10 +25,6 @@ internal sealed class DummyConnectionFactory : SqlToAi.Database.IDatabaseConnect
     }
 }
 
-/// <summary>
-/// Factory for <c>MetadataProvider</c> mock connections, built on the shared
-/// <see cref="FakeDbConnection"/>/<see cref="FakeDbCommand"/>/<see cref="FakeDbDataReader"/> plumbing.
-/// </summary>
 internal static class MockMetadataConnection
 {
     public static FakeDbConnection Create(string tableDesc = "", Dictionary<string, string>? columnDescs = null)
@@ -48,14 +44,12 @@ internal static class MockMetadataConnection
             }
         }
 
-        // If the query targets columns
         if (cmd.CommandText.Contains("sys.columns") || cmd.CommandText.Contains("ColumnName"))
         {
             List<object?[]> columnRows = columnDescs.Select(kv => new object?[] { kv.Key, kv.Value }).ToList();
             return new FakeDbDataReader(["ColumnName", "Description"], columnRows);
         }
 
-        // Otherwise, it is table description
         return new FakeDbDataReader(["Description"], [[tableDesc]]);
     }
 }

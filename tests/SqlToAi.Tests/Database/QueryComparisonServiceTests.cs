@@ -10,17 +10,6 @@ using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// Service-level tests for <see cref="QueryComparisonService.CompareQueriesAsync"/>.
-/// Pins the 2-query identity of the service: pre-pipeline argument validation
-/// (<see cref="QueryComparisonService.ValidateArgs"/>), short-circuit-on-first-failure
-/// across the two <see cref="IQuerySafetyValidator"/> invocations, and 2-query-specific
-/// branching (mutating/multi-statement in either QueryA or QueryB). The pure 6-stage
-/// guardrail pipeline itself is covered end-to-end in <c>QuerySafetyValidatorTests</c>
-/// (step-003 / DRY-T3); the service tests below target behaviour that the pipeline
-/// tests cannot see (calling the validator twice with the right arguments, propagating
-/// only the first error).
-/// </summary>
 public sealed class QueryComparisonServiceTests
 {
     private static QueryComparisonService BuildService(
@@ -40,8 +29,6 @@ public sealed class QueryComparisonServiceTests
             dependencies,
             NullLogger<QueryComparisonService>.Instance);
     }
-
-    // ---- Pre-pipeline: empty arguments are rejected before the validator runs ----
 
     [Theory]
     [InlineData("")]
@@ -175,8 +162,6 @@ public sealed class QueryComparisonServiceTests
         Assert.Null(factory.Connection);
     }
 
-    // ---- Pipeline stages 3-4: whitelist + access level (both queries get the same probe) ----
-
     [Fact]
     public async Task CompareQueriesAsync_DatabaseNotAllowed_ReturnsSafetyCheckFailed()
     {
@@ -198,8 +183,6 @@ public sealed class QueryComparisonServiceTests
         Assert.True(result.IsFailure);
         Assert.Equal(SqlToAiError.SafetyCheckFailedCode, result.Error.Code);
     }
-
-    // ---- 2-Query-specific: Mutating / Multi-Statement in QueryA vs. QueryB ----
 
     [Fact]
     public async Task CompareQueriesAsync_MutatingQueryInQueryA_ReturnsError()

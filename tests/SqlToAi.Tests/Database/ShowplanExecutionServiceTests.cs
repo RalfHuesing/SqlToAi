@@ -194,10 +194,6 @@ public sealed class ShowplanExecutionServiceTests
         Assert.True(result.IsSuccess);
         Assert.Contains("<ShowPlanXML", result.Value);
 
-        // Batch order verification:
-        // 1. SET SHOWPLAN_XML ON
-        // 2. Query with bound parameter
-        // 3. SET SHOWPLAN_XML OFF
         Assert.Equal(3, harness.ExecutedCommands.Count);
         Assert.Equal("SET SHOWPLAN_XML ON", harness.ExecutedCommands[0].CommandText);
         Assert.Equal(45, harness.ExecutedCommands[0].CommandTimeout);
@@ -208,7 +204,6 @@ public sealed class ShowplanExecutionServiceTests
 
         Assert.Equal("SET SHOWPLAN_XML OFF", harness.ExecutedCommands[2].CommandText);
 
-        // Connection disposal verification:
         Assert.NotNull(harness.LastConnection);
         Assert.True(harness.LastConnection.IsDisposed);
     }
@@ -257,7 +252,7 @@ public sealed class ShowplanExecutionServiceTests
         Assert.True(result.IsFailure);
         Assert.Equal(SqlToAiError.QueryErrorCode, result.Error.Code);
 
-        // Reset must be attempted in finally
+        // The reset must still be attempted after the failure.
         Assert.Equal(3, harness.ExecutedCommands.Count);
         Assert.Equal("SET SHOWPLAN_XML ON", harness.ExecutedCommands[0].CommandText);
         Assert.Equal("SELECT BROKEN", harness.ExecutedCommands[1].CommandText);
@@ -285,8 +280,7 @@ public sealed class ShowplanExecutionServiceTests
             await service.ExecuteShowplanAsync(target, "SELECT 1", cancellationToken: cts.Token);
         });
 
-        // Verification of independent cleanup token:
-        // Even though caller token was cancelled, SET SHOWPLAN_XML OFF got an uncancelled token!
+        // The caller token was cancelled, but the cleanup SET SHOWPLAN_XML OFF must get an uncancelled one.
         Assert.Equal(3, harness.ExecutedCommands.Count);
         Assert.Equal("SET SHOWPLAN_XML ON", harness.ExecutedCommands[0].CommandText);
         Assert.Equal("SELECT 1", harness.ExecutedCommands[1].CommandText);
@@ -373,7 +367,7 @@ public sealed class ShowplanExecutionServiceTests
         Assert.Equal(SqlToAiError.QueryErrorCode, result.Error.Code);
         Assert.Contains("Query did not produce an estimated showplan result.", result.Error.Message);
 
-        // Connection must be discarded immediately without SET SHOWPLAN_XML OFF
+        // The connection is discarded immediately, without SET SHOWPLAN_XML OFF.
         Assert.Equal(2, harness.ExecutedCommands.Count);
         Assert.Equal("SET SHOWPLAN_XML ON", harness.ExecutedCommands[0].CommandText);
         Assert.Equal("SELECT 1", harness.ExecutedCommands[1].CommandText);
@@ -499,7 +493,7 @@ public sealed class ShowplanExecutionServiceTests
     {
         var (service, harness) = CreateService(opts =>
         {
-            opts.ExplainQuery.MaxShowplanXmlBytes = 64; // Very small limit to trigger size cap
+            opts.ExplainQuery.MaxShowplanXmlBytes = 64;
         });
         var target = new DatabaseTargetContext("srv1", "TestDb");
 

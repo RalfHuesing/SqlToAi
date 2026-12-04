@@ -5,14 +5,8 @@ using ModelContextProtocol.Server;
 
 namespace SqlToAi.Mcp;
 
-/// <summary>
-/// Builds the MCP <see cref="ToolCollection"/> exposing all SQL Server tools for the ModelContextProtocol SDK.
-/// </summary>
 public static class SqlMcpToolRegistrations
 {
-    /// <summary>
-    /// Builds and returns the collection of all 23 SQL tools, wired to the provided <paramref name="dispatcher"/>.
-    /// </summary>
     public static McpServerPrimitiveCollection<McpServerTool> BuildToolCollection(IToolDispatcher dispatcher)
     {
         var tools = new McpServerPrimitiveCollection<McpServerTool>();

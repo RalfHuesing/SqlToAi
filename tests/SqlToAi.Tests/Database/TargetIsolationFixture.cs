@@ -8,17 +8,8 @@ using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// Shared target-aware test doubles for the M2.3 execution/validation isolation tests: one
-/// physical row set per qualified owner, a thread-safe target-recording factory with an optional
-/// cross-owner overlap barrier at the connection-open boundary, a target-scoped rule provider and
-/// an access-level provider derived from configured grants. Raw database names reach these
-/// doubles exactly as SqlClient would see them; qualified identities are only on the context.
-/// </summary>
 internal sealed record TargetRowSet(string[] Columns, object?[][] Rows);
 
-/// <summary>Releases waiting connections only once at least one call per owner has reached the
-/// connection-open boundary, proving genuine cross-owner overlap without sleeps.</summary>
 internal sealed class OwnerOverlapBarrier(string? owner1 = null, string? owner2 = null)
 {
     private readonly string _owner1 = owner1 ?? TestConstants.QualifiedDatabaseName;
@@ -51,7 +42,6 @@ internal sealed class OwnerOverlapBarrier(string? owner1 = null, string? owner2 
     public bool CrossOwnerOverlapReached => _release.Task.IsCompleted;
 }
 
-/// <summary>Target-aware database double. Thread-safe so parallel calls can record concurrently.</summary>
 internal sealed class TargetRowsConnectionFactory(
     Dictionary<string, TargetRowSet> rowsByTarget,
     Func<string, string[]>? columnsFromCommand = null) : IDatabaseConnectionFactory
@@ -121,8 +111,6 @@ internal sealed class TargetRowsConnectionFactory(
     public DbConnection CreateConnection(string? databaseName = null) => throw new NotSupportedException();
 }
 
-/// <summary>Per-target central rule provider: exempts only the test owner's ExemptValue column
-/// and records the owning target identity of every lookup. Thread-safe under parallel calls.</summary>
 internal sealed class TargetRuleProvider : IAnonymizationRuleProvider
 {
     private readonly object _gate = new();
@@ -147,8 +135,6 @@ internal sealed class TargetRuleProvider : IAnonymizationRuleProvider
     }
 }
 
-/// <summary>Access levels derived from the configured qualified grant lists in the same
-/// restrictive order as the target policy, standing in for the SQL access-level probe.</summary>
 internal sealed class GrantsAccessLevelProvider(SqlToAiOptions options) : IAccessLevelProvider
 {
     private readonly AccessLevelProvider _inner = TestAccess.Provider(options);

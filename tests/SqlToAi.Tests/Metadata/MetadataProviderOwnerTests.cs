@@ -10,10 +10,6 @@ using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Metadata;
 
-/// <summary>
-/// Verifies owner-scoped metadata enrichment: per-server provider settings, source resolution,
-/// disabled providers making no connection, failure and cancellation semantics.
-/// </summary>
 public sealed class MetadataProviderOwnerTests
 {
     private sealed class TargetConnectionFactory : IDatabaseConnectionFactory

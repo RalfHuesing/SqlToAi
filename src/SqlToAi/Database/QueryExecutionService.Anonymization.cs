@@ -8,14 +8,8 @@ using SqlToAi.Mcp;
 
 namespace SqlToAi.Database;
 
-/// <summary>
-/// Partial-class half of <see cref="QueryExecutionService"/> holding the row-serialization and
-/// PII-anonymization helpers. Split purely to stay within the project's per-file line-count
-/// budget (<c>MaxLineCount</c> 500).
-/// </summary>
 public sealed partial class QueryExecutionService
 {
-    /// <summary>Accumulates per-row anonymization outcomes while serializing a result set.</summary>
     internal sealed class RowAnonymizationTracker
     {
         public bool WasAnonymized { get; set; }
@@ -36,20 +30,13 @@ public sealed partial class QueryExecutionService
         }
     }
 
-    /// <summary>
-    /// The real source of an output column, resolved once per ordinal via the reader's schema
-    /// table (<c>BaseSchemaName</c>/<c>BaseTableName</c>/<c>BaseColumnName</c>) — never the query's
-    /// output alias. Any part is null when the provider can't resolve it (e.g. unsupported
-    /// provider, or a computed/literal/aggregate expression with no traceable source column).
-    /// </summary>
+    // The real source of an output column from the reader's schema table, never the query's output alias
+    // (SELECT SSN AS RecordId must not be judged by "RecordId"). A part is null when the provider cannot
+    // resolve it; the anonymizer then treats the column fail-safe (never excluded via the plain pattern list).
     internal sealed record ColumnOrigin(string? TableName, string? ColumnName, string? SchemaName);
 
     internal sealed record ResultColumn(int Ordinal, string Name);
 
-    /// <summary>
-    /// Bundles per-query anonymization context for passing between internal helpers.
-    /// <see cref="Target"/> is the resolved execution target carried by every batch execution.
-    /// </summary>
     internal sealed record AnonymizationContext(
         bool Anonymize,
         ColumnOrigin?[]? ColumnOrigins,
@@ -159,11 +146,8 @@ public sealed partial class QueryExecutionService
 
         if (anonymizedValue != strVal)
         {
-            // Qualify with the resolved base table when known, so the LLM (and the human it
-            // reports to) can act on a concrete "TableName.ColumnName" instead of a bare alias.
-            // Deliberately reports the alias (columnName), not the resolved origin column, since
-            // the alias is the JSON key the AI actually sees in the result — only the exclusion
-            // *decision* above is origin-based, not this display name.
+            // Deliberately reports the alias (columnName), not the origin column: the alias is the JSON key
+            // the AI sees in the result. Only the exclusion decision above is origin-based.
             string qualifiedName = string.IsNullOrEmpty(tableName) ? columnName : $"{tableName}.{columnName}";
             tracker.RecordAnonymizedColumn(qualifiedName, anonCtx.UseTokenization);
         }
@@ -182,17 +166,6 @@ public sealed partial class QueryExecutionService
     private static bool IsFlagSet(bool[]? flags, int index) =>
         flags != null && index < flags.Length && flags[index];
 
-    /// <summary>
-    /// Resolves each output column's real source (base schema + base table + base column) via the
-    /// reader's schema table, so the anonymization exclusion decision can be based on where a value
-    /// actually comes from instead of the query's output alias (e.g. <c>SELECT SSN AS RecordId</c>
-    /// must never be judged by the alias <c>RecordId</c>). The resolved schema lets two same-named
-    /// tables in different schemas be told apart, so an exclusion/rule scoped to one schema never
-    /// silently applies to the other. Tolerates providers where <see cref="DbDataReader.GetSchemaTable"/>
-    /// is unavailable or incomplete — any column whose origin can't be determined simply gets a null
-    /// <see cref="ColumnOrigin"/>, which the anonymizer then treats fail-safe (never excluded via
-    /// the plain pattern list).
-    /// </summary>
     internal static ColumnOrigin?[] GetColumnOrigins(DbDataReader reader)
     {
         var origins = new ColumnOrigin?[reader.FieldCount];
@@ -234,7 +207,6 @@ public sealed partial class QueryExecutionService
         }
     }
 
-    /// <summary>Reads a normalized (null-if-empty) schema table value, or null when the column itself is unavailable.</summary>
     private static string? ReadOriginValue(DataRow row, string columnName, bool columnAvailable)
     {
         if (!columnAvailable)

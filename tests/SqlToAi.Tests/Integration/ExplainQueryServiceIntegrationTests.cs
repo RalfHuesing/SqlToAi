@@ -51,7 +51,6 @@ public sealed class ExplainQueryServiceIntegrationTests
         Assert.NotNull(tableNode);
         Assert.Equal("dbo", tableNode.Object?.Schema);
 
-        // Verify sensitive parameter and statement text are not leaked
         string json = JsonSerializer.Serialize(plan, McpJsonContext.Default.ExplainQueryResult);
         Assert.DoesNotContain("StatementText", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("@status", json, StringComparison.OrdinalIgnoreCase);

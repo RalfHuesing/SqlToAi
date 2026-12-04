@@ -11,9 +11,6 @@ using SqlToAi.Security;
 
 namespace SqlToAi.Database;
 
-/// <summary>
-/// Executes read-only queries and streams results directly into CSV or JSONL files.
-/// </summary>
 public sealed class DataExportService : IDataExportService
 {
     private static readonly Action<ILogger, string, string, Exception?> LogExportFailed =
@@ -33,7 +30,6 @@ public sealed class DataExportService : IDataExportService
     private readonly DatabaseTargetResolver _targets;
     private readonly ILogger<DataExportService> _logger;
 
-    /// <summary>Initializes a new instance of <see cref="DataExportService"/>.</summary>
     public DataExportService(
         IDatabaseConnectionFactory connectionFactory,
         IQuerySafetyValidator querySafetyValidator,
@@ -54,12 +50,10 @@ public sealed class DataExportService : IDataExportService
         _logger = logger;
     }
 
-    /// <inheritdoc/>
     public async Task<Result<DataExportResult>> ExportDataAsync(DataExportRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // 1. Resolve target database
         var targetResult = _targets.Resolve(request.Database);
         if (targetResult.IsFailure)
         {
@@ -67,13 +61,11 @@ public sealed class DataExportService : IDataExportService
         }
         DatabaseTargetContext target = targetResult.Value;
 
-        // 2. Validate query is not null/whitespace
         if (string.IsNullOrWhiteSpace(request.Query))
         {
             return SqlToAiError.InvalidParameters("Query must not be empty.");
         }
 
-        // 3. Validate output_path
         if (string.IsNullOrWhiteSpace(request.OutputPath) || !IsQualifiedWindowsPath(request.OutputPath))
         {
             return SqlToAiError.InvalidParameters($"Output path '{request.OutputPath}' must be a qualified absolute Windows drive-rooted or UNC path.");
@@ -111,7 +103,6 @@ public sealed class DataExportService : IDataExportService
             return SqlToAiError.InvalidParameters($"The target directory '{targetDir}' does not exist.");
         }
 
-        // 4. Validate format
         var formatResult = DataWriterFactory.ResolveFormat(request.Format, fullPath, _options.Export.DefaultFormat);
         if (formatResult.IsFailure)
         {
@@ -119,7 +110,6 @@ public sealed class DataExportService : IDataExportService
         }
         string format = formatResult.Value;
 
-        // 5. Validate row limit
         if (request.RequestedRowLimit.HasValue && request.RequestedRowLimit.Value <= 0)
         {
             return SqlToAiError.InvalidParameters("Requested row limit must be greater than zero.");
@@ -128,13 +118,11 @@ public sealed class DataExportService : IDataExportService
             ? Math.Min(request.RequestedRowLimit.Value, _options.Export.MaxRowLimit)
             : _options.Export.DefaultRowLimit;
 
-        // 6. Validate overwrite protection
         if (!request.Overwrite && File.Exists(fullPath))
         {
             return SqlToAiError.FileAlreadyExists(fullPath);
         }
 
-        // 7. Validate query safety
         var safetyResult = await _querySafetyValidator
             .ValidateTargetQuerySafetyAsync(target, request.Query, allowSchemaOnly: false, cancellationToken)
             .ConfigureAwait(false);
@@ -149,14 +137,12 @@ public sealed class DataExportService : IDataExportService
                 "The query contains mutating SQL statements (e.g. INSERT, UPDATE, DELETE, MERGE, DDL, EXEC) and was rejected because sql_export_data is strictly read-only.");
         }
 
-        // 8. Resolve tokens for anonymized databases
         bool anonymize = safetyResult.Value.AccessLevel.RequiresAnonymization();
         string effectiveQuery = anonymize && _queryTokenResolver != null
             ? _queryTokenResolver.ResolveTokens(request.Query, target)
             : request.Query;
         bool anonymizeResult = anonymize && !SqlColumnReferenceDetector.IsColumnIndependent(effectiveQuery);
 
-        // 9-10. Open connection, stream and atomically finalize file
         return await ExecuteExportAsync(
             target, safetyResult.Value.LoginLevel, effectiveQuery, fullPath, targetDir, fileName, format, effectiveLimit, anonymize, anonymizeResult, request.Parameters, request.Overwrite, cancellationToken)
             .ConfigureAwait(false);

@@ -161,8 +161,6 @@ public sealed class AnonymizationRuleProviderTests
     [Fact]
     public async Task IsExcludedAsync_ShouldPreferMoreSpecificRule_ThatReAnonymizesOneColumn()
     {
-        // Regression scenario from the design discussion: a broad "allow whole table" rule
-        // combined with a specific "except this one column" override.
         var options = BuildOptions();
         var rows = new List<RuleRowData>
         {
@@ -175,14 +173,13 @@ public sealed class AnonymizationRuleProviderTests
         bool nameExcluded = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "FakeConsultants", "FullName", TestContext.Current.CancellationToken);
         bool phoneExcluded = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "FakeConsultants", "Phone", TestContext.Current.CancellationToken);
 
-        Assert.False(nameExcluded); // more specific rule wins -> stays anonymized
-        Assert.True(phoneExcluded); // falls back to the wildcard rule -> allowed raw
+        Assert.False(nameExcluded);
+        Assert.True(phoneExcluded);
     }
 
     [Fact]
     public async Task IsExcludedAsync_ShouldSupportAllowListOnlyDatabase()
     {
-        // A database with no broad wildcard rule stays fully anonymized except for explicit allows.
         var options = BuildOptions();
         var rows = new List<RuleRowData> { new("FakeHighSecurityDb", "%", "ContactEmail", false) };
         var factory = new DummyConnectionFactory(MockConnection.Create(rows));
@@ -208,12 +205,12 @@ public sealed class AnonymizationRuleProviderTests
         Assert.Equal(1, factory.ConnectionCreatedCount);
 
         await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "FakeConsultants", "Phone", TestContext.Current.CancellationToken);
-        Assert.Equal(1, factory.ConnectionCreatedCount); // still cached
+        Assert.Equal(1, factory.ConnectionCreatedCount);
 
         await Task.Delay(1100, TestContext.Current.CancellationToken);
 
         await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "FakeConsultants", "Phone", TestContext.Current.CancellationToken);
-        Assert.Equal(2, factory.ConnectionCreatedCount); // reloaded after TTL
+        Assert.Equal(2, factory.ConnectionCreatedCount);
     }
 
     [Fact]
@@ -311,13 +308,6 @@ public sealed class AnonymizationRuleProviderTests
         }
     }
 
-    // -------------------------------------------------------------------------
-    // Schema-scoped rules (audit finding — see
-    // tasks/audit-2026-07-24/02-anonymisierung-tokenisierung.md, Finding "Ausschluss-/Regel-Abgleich
-    // ist schema-blind — gleichnamige Tabelle in anderem Schema erbt fremde Freigabe"). Reproduces
-    // the exact scenario: dbo.Kunden and Archiv.Kunden both have an Email column.
-    // -------------------------------------------------------------------------
-
     [Fact]
     public async Task IsExcludedAsync_ShouldIsolateSchemas_WhenRuleTableHasSchemaPatternColumn()
     {
@@ -329,8 +319,6 @@ public sealed class AnonymizationRuleProviderTests
         bool dboExcluded = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, "dbo", "Kunden", "Email", TestContext.Current.CancellationToken);
         bool archivExcluded = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, "Archiv", "Kunden", "Email", TestContext.Current.CancellationToken);
 
-        // The rule is scoped to schema "dbo" only; the same-named table in schema "Archiv" must
-        // stay anonymized (no matching rule for it).
         Assert.True(dboExcluded);
         Assert.False(archivExcluded);
     }
@@ -338,9 +326,7 @@ public sealed class AnonymizationRuleProviderTests
     [Fact]
     public async Task IsExcludedAsync_ShouldApplyToEverySchema_WhenRuleTableHasNoSchemaPatternColumn()
     {
-        // Backward-compatibility regression: a rule table that hasn't run the migration adding
-        // [SchemaPattern] must keep working with zero-config, schema-agnostic matching — the rule
-        // keeps applying across every schema, exactly as before this column existed.
+        // Backward compatibility: a rule table without the [SchemaPattern] column keeps matching every schema.
         var options = BuildOptions();
         var rows = new List<RuleRowData> { new("%", "Kunden", "Email", false) };
         var factory = new DummyConnectionFactory(MockConnection.Create(rows, new MockConnectionFlags(HasSchemaPatternColumn: false)));
@@ -353,24 +339,12 @@ public sealed class AnonymizationRuleProviderTests
         Assert.True(archivExcluded);
     }
 
-    // -------------------------------------------------------------------------
-    // Rule-precedence scoring (audit finding — see
-    // tasks/audit-2026-07-24/02-anonymisierung-tokenisierung.md, Finding "Regel-Präzedenz gewichtet
-    // Datenbank- vor Spalten-Spezifität — breite DB-Regel kann gezielten Spalten-Schutz aushebeln").
-    // The old weighted-sum scoring (DB*1000 + Schema*100 + Table*10 + Column) let a rule that was
-    // merely specific about the database dominate a rule that was exactly specific about the column.
-    // Pareto-dominance ranking with a protective tie-break replaces it.
-    // -------------------------------------------------------------------------
-
     [Fact]
     public async Task IsExcludedAsync_ShouldKeepColumnProtected_WhenIncomparableWithBroadDatabaseRule()
     {
-        // Exact reproduction of the audit's Finding 3 scenario:
-        // Rule A: DB=%, Schema=%, Table=%, Column=SSN, Anonymize=true   -> meant to protect SSN everywhere.
-        // Rule B: DB=StagingDB, Schema=%, Table=%, Column=%, Anonymize=false -> meant to unlock one staging DB broadly.
-        // Neither dominates the other (A is more specific in Column, B is more specific in Database).
-        // Under the old weighted sum, B won (2000 > 2) and SSN leaked in StagingDB. The fix must
-        // prefer the protective rule A when rules are genuinely incomparable.
+        // Rule A protects SSN everywhere, rule B unlocks one whole database. Neither dominates the
+        // other (A is more specific in Column, B in Database), so the protective rule must win.
+        // A database-first weighted sum would let B win and leak SSN.
         var options = BuildOptions();
         var rows = new List<RuleRowData>
         {
@@ -382,15 +356,12 @@ public sealed class AnonymizationRuleProviderTests
 
         bool excluded = await provider.IsExcludedAsync(Target("StagingDB"), AccessLevel.ReadOnlyAnonymized, "dbo", "Mitarbeiter", "SSN", TestContext.Current.CancellationToken);
 
-        Assert.False(excluded); // must stay anonymized -> NOT excluded, despite the broad StagingDB rule
+        Assert.False(excluded);
     }
 
     [Fact]
     public async Task IsExcludedAsync_ShouldPickMoreSpecificRule_WhenOneDominatesInEveryDimension()
     {
-        // Unambiguous case: the FullName-specific rule is at least as specific as the wildcard rule
-        // in every dimension and strictly more specific in Column, so it dominates and must win,
-        // exactly as it did under the old weighted-sum scoring (no regression for the clear-cut case).
         var options = BuildOptions();
         var rows = new List<RuleRowData>
         {
@@ -402,18 +373,15 @@ public sealed class AnonymizationRuleProviderTests
 
         bool nameExcluded = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "FakeConsultants", "FullName", TestContext.Current.CancellationToken);
 
-        Assert.False(nameExcluded); // the dominating, more specific rule wins -> stays anonymized
+        Assert.False(nameExcluded);
     }
 
     [Fact]
     public async Task IsExcludedAsync_ShouldTieBreakDeterministically_WhenBothIncomparableRulesAreProtective()
     {
-        // Two mutually non-dominated rules, both protective (Anonymize=true): rule C is exact on
-        // Column but wildcard on Database, rule D is exact on Database but wildcard on Column.
-        // Neither dominates and the "prefer protective" tie-break can't discriminate (both are
-        // protective), so the deterministic last-resort weighted-sum tie-break decides. Its exact
-        // choice carries no security meaning; this test only pins down that the pick is stable and
-        // does not crash. Rule D's weighted sum (2000) exceeds rule C's (2), so D wins.
+        // Two non-dominated protective rules: the "prefer protective" tie-break cannot decide, so the
+        // deterministic weighted-sum tie-break does. Its pick has no security meaning; the test only
+        // pins that the result is stable and does not throw.
         var options = BuildOptions();
         var rows = new List<RuleRowData>
         {
@@ -425,16 +393,14 @@ public sealed class AnonymizationRuleProviderTests
 
         bool excludedFoo = await provider.IsExcludedAsync(Target("SpecificDb"), AccessLevel.ReadOnlyAnonymized, "dbo", "AnyTable", "Foo", TestContext.Current.CancellationToken);
 
-        Assert.False(excludedFoo); // both candidates are protective, so either pick keeps it anonymized
+        Assert.False(excludedFoo);
     }
 
     [Fact]
     public async Task IsExcludedAsync_ShouldTieBreakDeterministically_WhenBothIncomparableRulesArePermissive()
     {
-        // Same shape as above, but both rules are permissive (Anonymize=false). Neither dominates,
-        // and there is no protective rule to prefer, so the deterministic weighted-sum tie-break
-        // decides between two equally-permissive candidates. The exact winner has no security
-        // meaning (both would unblock the column); this only asserts a stable, non-crashing result.
+        // Same shape with two permissive rules: no protective rule to prefer, so the weighted-sum
+        // tie-break decides. Both unblock the column, so the pick has no security meaning.
         var options = BuildOptions();
         var rows = new List<RuleRowData>
         {
@@ -446,6 +412,6 @@ public sealed class AnonymizationRuleProviderTests
 
         bool excludedFoo = await provider.IsExcludedAsync(Target("SpecificDb"), AccessLevel.ReadOnlyAnonymized, "dbo", "AnyTable", "Foo", TestContext.Current.CancellationToken);
 
-        Assert.True(excludedFoo); // both candidates are permissive, so either pick allows raw output
+        Assert.True(excludedFoo);
     }
 }

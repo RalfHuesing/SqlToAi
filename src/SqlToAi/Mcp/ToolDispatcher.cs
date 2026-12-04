@@ -10,17 +10,11 @@ using SqlToAi.Security;
 
 namespace SqlToAi.Mcp;
 
-/// <summary>
-/// Dispatches incoming MCP <c>tools/call</c> requests to the appropriate service and
-/// converts the <see cref="Result{T}"/> into a <see cref="ToolCallResult"/>.
-/// </summary>
 public interface IToolDispatcher
 {
-    /// <summary>Handles a parsed <see cref="ToolCallParams"/> and returns a <see cref="ToolCallResult"/>.</summary>
     Task<ToolCallResult> DispatchAsync(ToolCallParams callParams, CancellationToken cancellationToken = default);
 }
 
-/// <inheritdoc/>
 internal sealed class ToolDispatcher : IToolDispatcher
 {
     private static readonly Action<ILogger, string, Exception?> LogUnknownTool =
@@ -46,7 +40,6 @@ internal sealed class ToolDispatcher : IToolDispatcher
     private readonly ILogger<ToolDispatcher> _logger;
     private readonly Dictionary<string, Func<ToolCallParams, CancellationToken, Task<ToolCallResult>>> _handlers;
 
-    /// <summary>Initializes a new instance of <see cref="ToolDispatcher"/>.</summary>
     public ToolDispatcher(
         ISchemaService schemaService,
         IEnvironmentService environmentService,
@@ -267,7 +260,6 @@ internal sealed class ToolDispatcher : IToolDispatcher
         };
     }
 
-    /// <inheritdoc/>
     public Task<ToolCallResult> DispatchAsync(ToolCallParams callParams, CancellationToken cancellationToken = default)
     {
         if (_handlers.TryGetValue(callParams.Name, out var handler))
@@ -277,11 +269,6 @@ internal sealed class ToolDispatcher : IToolDispatcher
         return UnknownTool(callParams.Name);
     }
 
-    /// <summary>
-    /// Builds the PII-protection note shown alongside anonymized query results — plus, when any
-    /// column used reversible tokenization instead of masking, a compact hint that the AI can
-    /// reuse those exact values in a later query (see <c>Anonymizer.Tokenize</c>).
-    /// </summary>
     private static string BuildAnonymizationNote(QueryExecutionResult queryResult)
     {
         string columnsList = string.Join(", ", queryResult.AnonymizedColumns);
@@ -298,10 +285,7 @@ internal sealed class ToolDispatcher : IToolDispatcher
         return note;
     }
 
-    /// <summary>
-    /// Reads the optional <c>server</c> argument. Absent or null means all servers; any other
-    /// non-string value is rejected so a malformed alias never widens the refresh to all servers.
-    /// </summary>
+    // A non-string value is rejected so a malformed alias never widens the refresh to all servers.
     private static string? GetOptionalServer(ToolCallParams p)
     {
         object? raw = GetObject(p, McpConstants.ArgServer);
@@ -324,10 +308,6 @@ internal sealed class ToolDispatcher : IToolDispatcher
         }
         return db;
     }
-
-    // -------------------------------------------------------------------------
-    // Private dispatch helpers
-    // -------------------------------------------------------------------------
 
     private static async Task<ToolCallResult> CallAsync<T>(
         Func<Task<Result<T>>> action,
@@ -492,11 +472,6 @@ internal sealed class ToolDispatcher : IToolDispatcher
         };
     }
 
-    // -------------------------------------------------------------------------
-    // Argument extraction helpers
-    // -------------------------------------------------------------------------
-
-    /// <summary>Gets a required string argument, throwing <see cref="ArgumentException"/> if absent or empty.</summary>
     private static string Require(ToolCallParams p, string key)
     {
         if (p.Arguments.TryGetValue(key, out object? raw)

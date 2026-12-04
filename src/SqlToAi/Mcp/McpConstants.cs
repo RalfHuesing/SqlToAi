@@ -1,26 +1,11 @@
 namespace SqlToAi.Mcp;
 
-/// <summary>
-/// Central repository of constant values used across the MCP layer.
-/// All string literals that would otherwise be scattered across source files live here.
-/// </summary>
 internal static class McpConstants
 {
-    // -------------------------------------------------------------------------
-    // Server identity
-    // -------------------------------------------------------------------------
-
-    /// <summary>Human-readable server name reported to the MCP client.</summary>
     internal const string ServerName = "SqlToAi";
 
-    /// <summary>Server version string reported to the MCP client.</summary>
     internal const string ServerVersion = "1.0.0";
 
-    /// <summary>
-    /// Behavioral guidance sent once to the connecting MCP client via the <c>initialize</c>
-    /// response's <c>instructions</c> field, so agents don't need this repeated in every
-    /// tool description or query result.
-    /// </summary>
     internal const string ServerInstructions = """
         This server may anonymize (scramble or hash) string column values to protect PII. `sql_get_schema` proactively marks each column "Anonymized: Yes/No" so you can see this before writing a query; `sql_execute_query` also reports it after the fact via an accompanying note listing the affected `Table.Column` names.
 
@@ -28,10 +13,6 @@ internal static class McpConstants
 
         Some anonymized columns are marked "Yes (searchable)" instead of plain "Yes" (schema) or listed separately as searchable in the `sql_execute_query` note. These values are reversible tokens, not the underlying data. Identical plaintext reuses a token across tables/columns only within the same canonical server alias and exact raw database name, compared ordinally. Copy a complete token verbatim into a SQL string literal on the same target; supported query paths resolve it before execution. A token from another target, or an unknown token, remains ordinary literal SQL text and can match actual stored text. Never edit, truncate, concatenate, or guess tokens; their fragments and ordering do not preserve the underlying value relationship.
         """;
-
-    // -------------------------------------------------------------------------
-    // Tool names (documented in docs/tools.md)
-    // -------------------------------------------------------------------------
 
     internal const string ToolListServers = "sql_list_servers";
     internal const string ToolListDatabases = "sql_list_databases";
@@ -56,10 +37,6 @@ internal static class McpConstants
     internal const string ToolBenchmarkOptimization = "sql_benchmark_optimization";
     internal const string ToolSuggestIndexes = "sql_suggest_indexes";
     internal const string ToolRefresh = "sql_refresh";
-
-    // -------------------------------------------------------------------------
-    // Tool argument keys
-    // -------------------------------------------------------------------------
 
     internal const string DatabaseTargetDescription = "Required qualified target in alias/database form, for example test/AppDb. Discover aliases with sql_list_servers and permitted targets with sql_list_databases.";
 

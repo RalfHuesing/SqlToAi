@@ -8,10 +8,6 @@ using SqlToAi.Domain;
 
 namespace SqlToAi.Database;
 
-/// <summary>
-/// Service for comparing two SQL queries on a target database for schema, count, and content equivalence.
-/// Executes DB-side set differences (<c>EXCEPT</c>) to avoid streaming large result sets to the client.
-/// </summary>
 public sealed class QueryComparisonService : IQueryComparisonService
 {
     private static readonly Action<ILogger, string, Exception?> LogComparisonFailed =
@@ -23,7 +19,6 @@ public sealed class QueryComparisonService : IQueryComparisonService
     private readonly QueryExecutionDependencies _dependencies;
     private readonly ILogger<QueryComparisonService> _logger;
 
-    /// <summary>Initializes a new instance of <see cref="QueryComparisonService"/>.</summary>
     internal QueryComparisonService(
         QueryExecutionDependencies dependencies,
         ILogger<QueryComparisonService> logger)
@@ -32,7 +27,6 @@ public sealed class QueryComparisonService : IQueryComparisonService
         _logger = logger;
     }
 
-    /// <inheritdoc/>
     public Task<Result<QueryComparisonResult>> CompareQueriesAsync(
         string databaseName,
         string queryA,
@@ -42,7 +36,6 @@ public sealed class QueryComparisonService : IQueryComparisonService
         return CompareQueriesAsync(new QueryComparisonArgs(databaseName, queryA, queryB), cancellationToken);
     }
 
-    /// <inheritdoc/>
     public Task<Result<QueryComparisonResult>> CompareQueriesAsync(
         QueryComparisonArgs args,
         CancellationToken cancellationToken = default)
@@ -91,7 +84,6 @@ public sealed class QueryComparisonService : IQueryComparisonService
             return SqlToAiErrorMapper.MapException(ex);
         }
 
-        // Each query must pass the shared safety checks on the same resolved target.
         var safetyResultA = await _dependencies.QuerySafetyValidator
             .ValidateTargetQuerySafetyAsync(target, args.QueryA, allowSchemaOnly: false, cancellationToken)
             .ConfigureAwait(false);

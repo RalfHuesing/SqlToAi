@@ -18,10 +18,6 @@ public sealed class ExplainQueryStatementGuardTests
         return (guard, new object(), realReadOnlyGuard);
     }
 
-    // -------------------------------------------------------------------------
-    // 1. Accepted Shapes
-    // -------------------------------------------------------------------------
-
     [Theory]
     [InlineData("SELECT 1")]
     [InlineData("SELECT 1;")]
@@ -44,10 +40,6 @@ public sealed class ExplainQueryStatementGuardTests
         Assert.True(result.IsSuccess);
     }
 
-    // -------------------------------------------------------------------------
-    // 2. Unparseable SQL fails closed with SQL-AI-0102
-    // -------------------------------------------------------------------------
-
     [Theory]
     [InlineData("SELECT")]
     [InlineData("SELECT 1,")]
@@ -65,12 +57,7 @@ public sealed class ExplainQueryStatementGuardTests
         Assert.Equal(SqlToAiError.QueryErrorCode, result.Error.Code);
     }
 
-    // -------------------------------------------------------------------------
-    // 3. Controls anywhere fail with SQL-AI-0104
-    // -------------------------------------------------------------------------
-
     [Theory]
-    // SET controls before SELECT
     [InlineData("SET SHOWPLAN_XML ON; SELECT 1;")]
     [InlineData("SET SHOWPLAN_XML OFF; SELECT 1;")]
     [InlineData("SET NOEXEC ON; SELECT 1;")]
@@ -86,13 +73,10 @@ public sealed class ExplainQueryStatementGuardTests
     [InlineData("SET DEADLOCK_PRIORITY LOW; SELECT 1;")]
     [InlineData("SET ARITHABORT ON; SELECT 1;")]
     [InlineData("SET ANSI_NULLS ON; SELECT 1;")]
-    // Transaction controls before SELECT
     [InlineData("BEGIN TRAN; SELECT 1;")]
     [InlineData("BEGIN TRANSACTION; SELECT 1;")]
-    // USE before SELECT
     [InlineData("USE master; SELECT 1;")]
     [InlineData("USE [TestDb]; SELECT 1;")]
-    // Trailing controls after SELECT
     [InlineData("SELECT 1; SET SHOWPLAN_XML OFF;")]
     [InlineData("SELECT 1; SET NOEXEC OFF;")]
     [InlineData("SELECT 1; SET STATISTICS IO OFF;")]
@@ -112,10 +96,6 @@ public sealed class ExplainQueryStatementGuardTests
         Assert.True(result.IsFailure);
         Assert.Equal(SqlToAiError.SafetyCheckFailedCode, result.Error.Code);
     }
-
-    // -------------------------------------------------------------------------
-    // 4. Mutating statements fail with SQL-AI-0107
-    // -------------------------------------------------------------------------
 
     [Theory]
     [InlineData("SELEC 1")]
@@ -143,10 +123,6 @@ public sealed class ExplainQueryStatementGuardTests
         Assert.Equal(SqlToAiError.WriteOperationBlockedCode, result.Error.Code);
     }
 
-    // -------------------------------------------------------------------------
-    // 5. Multiple main statements or batches fail with SQL-AI-0101
-    // -------------------------------------------------------------------------
-
     [Theory]
     [InlineData("SELECT 1; SELECT 2;")]
     [InlineData("SELECT 1; SELECT 2")]
@@ -168,10 +144,6 @@ public sealed class ExplainQueryStatementGuardTests
         Assert.Equal(SqlToAiError.MultipleStatementsForbiddenCode, result.Error.Code);
     }
 
-    // -------------------------------------------------------------------------
-    // 6. Empty / Whitespace query fails with SQL-AI-0001
-    // -------------------------------------------------------------------------
-
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
@@ -185,10 +157,6 @@ public sealed class ExplainQueryStatementGuardTests
         Assert.True(result.IsFailure);
         Assert.Equal(SqlToAiError.InvalidParametersCode, result.Error.Code);
     }
-
-    // -------------------------------------------------------------------------
-    // 7. Access checks
-    // -------------------------------------------------------------------------
 
     [Fact]
     public void ValidateAccess_AccessLevelNone_FailsWithSqlAi0104()
@@ -215,10 +183,6 @@ public sealed class ExplainQueryStatementGuardTests
 
         Assert.True(result.IsSuccess);
     }
-
-    // -------------------------------------------------------------------------
-    // 8. Full Validate across all access levels including ReadWrite
-    // -------------------------------------------------------------------------
 
     [Theory]
     [InlineData(AccessLevel.SchemaOnly)]

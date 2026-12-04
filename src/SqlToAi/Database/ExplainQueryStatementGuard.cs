@@ -28,14 +28,13 @@ public sealed class ExplainQueryStatementGuard : IExplainQueryStatementGuard
             return SqlToAiError.InvalidParameters("Query must not be empty.");
         }
 
-        // 1. Parsing - unparseable SQL fails closed with SQL-AI-0102
+        // Unparseable SQL fails closed.
         var parseResult = SqlScriptDomParser.ParseScript(query);
         if (!parseResult.Success || parseResult.Script is null)
         {
             return SqlToAiError.QueryError("SQL syntax could not be parsed safely before explain query execution.");
         }
 
-        // 2. Caller controls anywhere in the batch/script - fails with SQL-AI-0104
         var controlVisitor = new ControlStatementVisitor();
         parseResult.Script.Accept(controlVisitor);
         if (controlVisitor.HasControl || SqlUseStatementDetector.ContainsUseStatement(query))
@@ -43,16 +42,13 @@ public sealed class ExplainQueryStatementGuard : IExplainQueryStatementGuard
             return SqlToAiError.SafetyCheckFailed("Execution, session, transaction, plan, or database controls (such as SET, USE, or transaction statements) are not permitted.");
         }
 
-        // 3. Mutating statements across all access levels - fails with SQL-AI-0107
         if (!_readOnlyGuard.IsQuerySafe(query))
         {
             return SqlToAiError.WriteOperationBlocked(
                 "The query contains mutating SQL statements (e.g. INSERT, UPDATE, DELETE, MERGE, SELECT INTO, DDL, EXEC) and was rejected.");
         }
 
-        // 4. Closed statement shape allowlist: optional leading DECLARE statements,
-        // followed by exactly one SELECT without INTO; nothing may follow the SELECT.
-        // Multiple main statements or batches fail with SQL-AI-0101
+        // Closed shape allowlist: optional leading DECLAREs, then exactly one SELECT without INTO.
         var script = parseResult.Script;
         if (script.Batches.Count != 1)
         {

@@ -9,12 +9,6 @@ using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// Milestone 3.2 acceptance tests: verifies database target qualification, security policy pre-checks,
-/// SchemaOnly rejection/acceptance, cross-server same-database isolation, and canonical target reporting
-/// across <see cref="PerformanceMeasurementService"/>, <see cref="QueryComparisonService"/>,
-/// <see cref="OptimizationBenchmarkService"/>, and <see cref="IndexSuggestionService"/>.
-/// </summary>
 public sealed class AnalysisTargetIsolationTests
 {
     private sealed class TrackingAnalysisConnectionFactory : IDatabaseConnectionFactory
@@ -166,7 +160,6 @@ public sealed class AnalysisTargetIsolationTests
     {
         var (services, factory) = CreateServices();
 
-        // Execution-based services must reject SchemaOnly access
         var perfResult = await services.PerformanceMeasurement.MeasurePerformanceAsync(
             new QueryPerformanceArgs("srv1/SchemaDb", "SELECT 1"),
             TestContext.Current.CancellationToken);

@@ -8,9 +8,6 @@ using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// Shared query and batch safety checks, with target syntax verified at the service entry.
-/// </summary>
 public sealed class QuerySafetyValidatorTests
 {
     private static DatabaseTargetContext Target => TestTargets.ResolveTarget(new SqlToAiOptions().WithNamedServers("primary"), "primary/TestDb");
@@ -23,10 +20,6 @@ public sealed class QuerySafetyValidatorTests
             new FakeAccessLevelProvider(isAllowed ? accessLevel : AccessLevel.None),
             new ReadOnlyGuard());
 
-    // -------------------------------------------------------------------------
-    // empty / whitespace query → InvalidParameters
-    // -------------------------------------------------------------------------
-
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
@@ -38,10 +31,6 @@ public sealed class QuerySafetyValidatorTests
         Assert.Equal(SqlToAiError.InvalidParametersCode, result.Error.Code);
     }
 
-    // -------------------------------------------------------------------------
-    // database not in whitelist → SafetyCheckFailed
-    // -------------------------------------------------------------------------
-
     [Fact]
     public async Task ValidateTargetQuerySafetyAsync_DatabaseNotAllowed_ReturnsSafetyCheckFailed()
     {
@@ -50,10 +39,6 @@ public sealed class QuerySafetyValidatorTests
         Assert.True(result.IsFailure);
         Assert.Equal(SqlToAiError.SafetyCheckFailedCode, result.Error.Code);
     }
-
-    // -------------------------------------------------------------------------
-    // AccessLevel.None → SafetyCheckFailed
-    // -------------------------------------------------------------------------
 
     [Fact]
     public async Task ValidateTargetQuerySafetyAsync_AccessLevelNone_ReturnsSafetyCheckFailed()
@@ -75,10 +60,6 @@ public sealed class QuerySafetyValidatorTests
         Assert.Equal(error.Code, result.Error.Code);
     }
 
-    // -------------------------------------------------------------------------
-    // AccessLevel.SchemaOnly without the allowSchemaOnly flag → WriteOperationBlocked
-    // -------------------------------------------------------------------------
-
     [Fact]
     public async Task ValidateTargetQuerySafetyAsync_AccessLevelSchemaOnly_WithoutFlag_ReturnsWriteOperationBlocked()
     {
@@ -87,10 +68,6 @@ public sealed class QuerySafetyValidatorTests
         Assert.True(result.IsFailure);
         Assert.Equal(SqlToAiError.WriteOperationBlockedCode, result.Error.Code);
     }
-
-    // -------------------------------------------------------------------------
-    // Stage 4b positive: AccessLevel.SchemaOnly with allowSchemaOnly:true → Success
-    // -------------------------------------------------------------------------
 
     [Fact]
     public async Task ValidateTargetQuerySafetyAsync_AccessLevelSchemaOnly_WithFlag_ReturnsSuccess()
@@ -101,10 +78,6 @@ public sealed class QuerySafetyValidatorTests
         Assert.Equal(AccessLevel.SchemaOnly, result.Value.AccessLevel);
         Assert.False(result.Value.IsWriteAllowed);
     }
-
-    // -------------------------------------------------------------------------
-    // mutating query without ReadWrite → WriteOperationBlocked.
-    // -------------------------------------------------------------------------
 
     [Theory]
     [InlineData("DELETE FROM Customers")]
@@ -118,10 +91,6 @@ public sealed class QuerySafetyValidatorTests
         Assert.Equal(SqlToAiError.WriteOperationBlockedCode, result.Error.Code);
     }
 
-    // -------------------------------------------------------------------------
-    // sp_executesql is rejected by the read-only-guard regex
-    // -------------------------------------------------------------------------
-
     [Theory]
     [InlineData("sp_executesql N'DELETE FROM Foo'")]
     [InlineData("EXEC sp_executesql N'DELETE FROM dbo.Foo; COMMIT'")]
@@ -133,10 +102,6 @@ public sealed class QuerySafetyValidatorTests
         Assert.True(result.IsFailure);
         Assert.Equal(SqlToAiError.WriteOperationBlockedCode, result.Error.Code);
     }
-
-    // -------------------------------------------------------------------------
-    // Stage 5 positive: mutating query with ReadWrite → Success (write allowed, no rejection).
-    // -------------------------------------------------------------------------
 
     [Fact]
     public async Task ValidateTargetQuerySafetyAsync_MutatingQuery_WithReadWrite_ReturnsSuccess()
@@ -158,10 +123,6 @@ public sealed class QuerySafetyValidatorTests
         Assert.True(result.Value.IsWriteAllowed);
     }
 
-    // -------------------------------------------------------------------------
-    // multi-statement detection — always enforced.
-    // -------------------------------------------------------------------------
-
     [Theory]
     [InlineData("SELECT 1; SELECT 2")]
     [InlineData("SELECT 1 ; DROP TABLE Foo")]
@@ -173,10 +134,6 @@ public sealed class QuerySafetyValidatorTests
         Assert.True(result.IsFailure);
         Assert.Equal(SqlToAiError.MultipleStatementsForbiddenCode, result.Error.Code);
     }
-
-    // -------------------------------------------------------------------------
-    // Stage 6 parameterised by access level: multi-statement is rejected even at ReadWrite.
-    // -------------------------------------------------------------------------
 
     [Theory]
     [InlineData(AccessLevel.ReadOnly)]
@@ -190,10 +147,6 @@ public sealed class QuerySafetyValidatorTests
         Assert.Equal(SqlToAiError.MultipleStatementsForbiddenCode, result.Error.Code);
     }
 
-    // -------------------------------------------------------------------------
-    // Happy path: all 6 stages pass
-    // -------------------------------------------------------------------------
-
     [Fact]
     public async Task ValidateTargetQuerySafetyAsync_AllStagesPass_ReturnsResolvedAccessLevelAndWriteFlag()
     {
@@ -204,10 +157,6 @@ public sealed class QuerySafetyValidatorTests
         Assert.False(result.Value.IsWriteAllowed);
     }
 
-    // -------------------------------------------------------------------------
-    // ReadWrite + simple SELECT: all stages pass with write allowed.
-    // -------------------------------------------------------------------------
-
     [Fact]
     public async Task ValidateTargetQuerySafetyAsync_ReadWrite_SelectQuery_ReturnsSuccess()
     {
@@ -217,14 +166,6 @@ public sealed class QuerySafetyValidatorTests
         Assert.Equal(AccessLevel.ReadWrite, result.Value.AccessLevel);
         Assert.True(result.Value.IsWriteAllowed);
     }
-
-    // -------------------------------------------------------------------------
-    // Short-circuit verification: an empty database name must fail before the whitelist is checked
-    // -------------------------------------------------------------------------
-
-    // -------------------------------------------------------------------------
-    // SchemaOnly blocks mutating queries even when allowSchemaOnly:true
-    // -------------------------------------------------------------------------
 
     [Fact]
     public async Task ValidateTargetQuerySafetyAsync_AccessLevelSchemaOnly_WithFlag_MutatingQuery_ReturnsWriteOperationBlocked()

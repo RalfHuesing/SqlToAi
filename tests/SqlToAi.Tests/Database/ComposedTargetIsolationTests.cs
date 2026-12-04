@@ -16,10 +16,6 @@ using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// Focused execution and registration checks using target-aware rows and configured rule doubles.
-/// Real provider-cache and production connection routing are exercised by ComposedProviderIsolationTests.
-/// </summary>
 public sealed class ComposedTargetIsolationTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -39,10 +35,6 @@ public sealed class ComposedTargetIsolationTests
             return Task.FromResult(isExempt);
         }
     }
-
-    // =========================================================================
-    // 1. Alternating and parallel calls across multiple targets
-    // =========================================================================
 
     [Fact]
     public async Task ParallelExecution_UsesTargetRightsConfiguredRuleDecisionsAndScopedTokens()
@@ -93,7 +85,6 @@ public sealed class ComposedTargetIsolationTests
             opts,
             NullLogger<QueryExecutionService>.Instance);
 
-        // Launch 24 concurrent requests alternating between alpha and beta
         var tasks = Enumerable.Range(0, 24).Select(i => Task.Run(async () =>
         {
             bool isAlpha = i % 2 == 0;
@@ -129,11 +120,9 @@ public sealed class ComposedTargetIsolationTests
             }
         }
 
-        // Verify tokens are strictly owner-scoped
         var alphaEgress = await execution.ExecuteQueryAsync("alpha/InventoryDb", "SELECT ExemptValue, Secret FROM T", null, Token);
         string token = ExtractColumnValue(alphaEgress.Value.Data, "Secret");
 
-        // Token substitutes in Alpha
         await execution.ExecuteQueryAsync("alpha/InventoryDb", $"SELECT * FROM T WHERE Secret = '{token}'", null, Token);
         Assert.Contains("alpha-secret", factory.LastConnection?.LastCommand?.CommandText, StringComparison.Ordinal);
 
@@ -142,10 +131,6 @@ public sealed class ComposedTargetIsolationTests
         Assert.Contains(token, factory.LastConnection?.LastCommand?.CommandText, StringComparison.Ordinal);
         Assert.DoesNotContain("alpha-secret", factory.LastConnection?.LastCommand?.CommandText, StringComparison.Ordinal);
     }
-
-    // =========================================================================
-    // 2. Same physical endpoint under two aliases has independent owners
-    // =========================================================================
 
     [Fact]
     public async Task SamePhysicalEndpointUnderTwoAliases_RetainsIndependentOwners()
@@ -161,7 +146,7 @@ public sealed class ComposedTargetIsolationTests
         {
             Server = "shared-sql.corp.local",
             ConnectTimeoutSeconds = 10,
-            ExcludedDatabases = ["FinanceDb"] // excluded specifically on alias-two
+            ExcludedDatabases = ["FinanceDb"]
         };
 
         // Same raw database name granted to alias-one, but excluded on alias-two
@@ -186,7 +171,6 @@ public sealed class ComposedTargetIsolationTests
             opts,
             NullLogger<QueryExecutionService>.Instance);
 
-        // alias-one/FinanceDb is permitted and succeeds
         var successResult = await execution.ExecuteQueryAsync("alias-one/FinanceDb", "SELECT Amount FROM T", null, Token);
         Assert.True(successResult.IsSuccess);
         Assert.Contains("1000", successResult.Value.Data, StringComparison.Ordinal);
@@ -196,13 +180,8 @@ public sealed class ComposedTargetIsolationTests
         Assert.True(deniedResult.IsFailure);
         Assert.Equal("SQL-AI-0104", deniedResult.Error.Code);
 
-        // Created targets in factory should only contain alias-one
         Assert.All(factory.CreatedTargets, target => Assert.Equal("alias-one", target.ServerAlias));
     }
-
-    // =========================================================================
-    // 3. Syntactically unusual raw database names flow uncorrupted
-    // =========================================================================
 
     [Theory]
     [InlineData("Accounting.2026.Q1")]
@@ -240,7 +219,6 @@ public sealed class ComposedTargetIsolationTests
             opts,
             NullLogger<QueryExecutionService>.Instance);
 
-        // Resolver check
         var resolver = new DatabaseTargetResolver(options);
         var targetResult = resolver.Resolve(qualifiedTarget);
         Assert.True(targetResult.IsSuccess);
@@ -248,24 +226,17 @@ public sealed class ComposedTargetIsolationTests
         Assert.Equal(rawDbName, targetResult.Value.DatabaseName);
         Assert.Equal(qualifiedTarget, targetResult.Value.QualifiedName);
 
-        // Access level check
         var accessLevel = await access.GetTargetAccessLevelAsync(targetResult.Value, Token);
         Assert.True(accessLevel.IsSuccess);
         Assert.Equal(AccessLevel.ReadOnly, accessLevel.Value);
 
-        // Query execution check
         var queryResult = await execution.ExecuteQueryAsync(qualifiedTarget, "SELECT Value FROM T", null, Token);
         Assert.True(queryResult.IsSuccess, queryResult.IsFailure ? queryResult.Error.Message : string.Empty);
         Assert.Contains("UnusualDbData", queryResult.Value.Data, StringComparison.Ordinal);
 
-        // Verify the factory received the exact raw database name
         var lastTarget = factory.CreatedTargets.Last();
         Assert.Equal(rawDbName, lastTarget.DatabaseName);
     }
-
-    // =========================================================================
-    // 4. Server discovery performs zero SQL probes
-    // =========================================================================
 
     [Fact]
     public void ServerDiscovery_PerformsZeroDatabaseCalls()
@@ -291,10 +262,6 @@ public sealed class ComposedTargetIsolationTests
         Assert.Contains("srv-3", result.Value);
         Assert.Empty(factory.CreatedTargets);
     }
-
-    // =========================================================================
-    // 5. Tool inventory and focused SDK invocations with service doubles
-    // =========================================================================
 
     [Fact]
     public void SdkToolRegistrations_ExposesExactTwentyTwoTools()

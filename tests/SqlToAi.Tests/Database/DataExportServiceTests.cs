@@ -59,7 +59,6 @@ public sealed class DataExportServiceTests
         var rowConfig = new MockQueryRowConfig(StringValue: "new data", RowCount: 1, ColumnName: "Val");
         var (service, _) = CreateService(rowConfig: rowConfig);
 
-        // 1. Without overwrite -> FileAlreadyExistsCode (SQL-AI-0114)
         var requestWithoutOverwrite = new DataExportRequest("test/DemoDB", "SELECT 1", outputPath, Overwrite: false);
         var failureResult = await service.ExportDataAsync(requestWithoutOverwrite, TestCt);
 
@@ -67,7 +66,6 @@ public sealed class DataExportServiceTests
         Assert.Equal(SqlToAiError.FileAlreadyExistsCode, failureResult.Error.Code);
         Assert.Equal("original content", await File.ReadAllTextAsync(outputPath, TestCt));
 
-        // 2. With overwrite -> Success, replaced content
         var requestWithOverwrite = new DataExportRequest("test/DemoDB", "SELECT 1", outputPath, Overwrite: true);
         var successResult = await service.ExportDataAsync(requestWithOverwrite, TestCt);
 
@@ -96,10 +94,8 @@ public sealed class DataExportServiceTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.ExportDataAsync(request, cts.Token));
 
-        // Output file must not exist
         Assert.False(File.Exists(outputPath));
 
-        // No .tmp files left in target directory
         var tmpFiles = Directory.GetFiles(temp.DirectoryPath, "*.tmp");
         Assert.Empty(tmpFiles);
     }
@@ -125,10 +121,8 @@ public sealed class DataExportServiceTests
         Assert.True(result.IsFailure);
         Assert.Equal(SqlToAiError.QueryErrorCode, result.Error.Code);
 
-        // Output file must not exist
         Assert.False(File.Exists(outputPath));
 
-        // No .tmp files left in target directory
         var tmpFiles = Directory.GetFiles(temp.DirectoryPath, "*.tmp");
         Assert.Empty(tmpFiles);
     }
@@ -155,7 +149,6 @@ public sealed class DataExportServiceTests
         }
         Assert.False(File.Exists(outputPath));
 
-        // No write connection opened or committed
         if (factory?.LastConnection?.LastTransaction != null)
         {
             Assert.Equal(0, factory.LastConnection.LastTransaction.CommitCount);
@@ -227,28 +220,28 @@ public sealed class DataExportServiceTests
 
         var (service, _) = CreateService(customFactory: factory, exportOptions: exportOptions);
 
-        // 1. Unspecified limit -> capped at DefaultRowLimit (10,000)
+        // Unspecified limit falls back to DefaultRowLimit
         var req1 = new DataExportRequest("test/DemoDB", "SELECT Id, ItemName FROM Items", outputPath, Overwrite: true);
         var res1 = await service.ExportDataAsync(req1, TestCt);
 
         Assert.True(res1.IsSuccess);
         Assert.Equal(10_000, res1.Value.RowCount);
 
-        // 2. Requested limit 15,000 -> respected (under MaxRowLimit)
+        // Requested limit below MaxRowLimit is respected
         var req2 = new DataExportRequest("test/DemoDB", "SELECT Id, ItemName FROM Items", outputPath, Overwrite: true, RequestedRowLimit: 15_000);
         var res2 = await service.ExportDataAsync(req2, TestCt);
 
         Assert.True(res2.IsSuccess);
         Assert.Equal(15_000, res2.Value.RowCount);
 
-        // 3. Requested limit 50,000 -> capped at MaxRowLimit (20,000)
+        // Requested limit above MaxRowLimit is capped
         var req3 = new DataExportRequest("test/DemoDB", "SELECT Id, ItemName FROM Items", outputPath, Overwrite: true, RequestedRowLimit: 50_000);
         var res3 = await service.ExportDataAsync(req3, TestCt);
 
         Assert.True(res3.IsSuccess);
         Assert.Equal(20_000, res3.Value.RowCount);
 
-        // 4. Invalid limit <= 0 -> rejected
+        // A limit of zero is rejected
         var req4 = new DataExportRequest("test/DemoDB", "SELECT Id, ItemName FROM Items", outputPath, Overwrite: true, RequestedRowLimit: 0);
         var res4 = await service.ExportDataAsync(req4, TestCt);
 

@@ -12,10 +12,6 @@ using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// Milestone 3.1 acceptance tests: verifies database target qualification, security policy pre-checks,
-/// and cross-server same-database isolation for <see cref="SchemaService"/>.
-/// </summary>
 public sealed class SchemaServiceTargetIsolationTests
 {
     private sealed class TrackingConnectionFactory : IDatabaseConnectionFactory
@@ -169,7 +165,6 @@ public sealed class SchemaServiceTargetIsolationTests
     {
         var (service, factory) = CreateService();
 
-        // 1. Unqualified target rejection
         var unqFk = await service.GetSchemaForeignKeysAsync("SharedDb", "dbo.Customers", TestContext.Current.CancellationToken);
         var unqIdx = await service.GetSchemaIndexesAsync("SharedDb", "dbo.Customers", TestContext.Current.CancellationToken);
         var unqChk = await service.GetSchemaConstraintsAsync("SharedDb", "dbo.Customers", TestContext.Current.CancellationToken);
@@ -183,7 +178,6 @@ public sealed class SchemaServiceTargetIsolationTests
         Assert.True(unqSearch.IsFailure);
         Assert.Equal(0, factory.ConnectionCount);
 
-        // 2. Qualified target routing
         var qFk = await service.GetSchemaForeignKeysAsync("srv2/SharedDb", "dbo.Customers", TestContext.Current.CancellationToken);
         var qIdx = await service.GetSchemaIndexesAsync("srv2/SharedDb", "dbo.Customers", TestContext.Current.CancellationToken);
         var qChk = await service.GetSchemaConstraintsAsync("srv2/SharedDb", "dbo.Customers", TestContext.Current.CancellationToken);
@@ -213,7 +207,6 @@ public sealed class SchemaServiceTargetIsolationTests
         Assert.NotEmpty(factory.OpenedTargets);
         Assert.All(factory.OpenedTargets, target => Assert.Equal(new DatabaseTargetContext("srv1", "SharedDb"), target));
 
-        // DDL / SQL commands in the factory should contain raw names, not qualified server aliases
         Assert.All(factory.ExecutedSql, sql =>
         {
             Assert.DoesNotContain("srv1/SharedDb", sql);

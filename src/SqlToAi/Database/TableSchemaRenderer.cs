@@ -10,7 +10,6 @@ namespace SqlToAi.Database;
 
 internal sealed class TableSchemaRenderer
 {
-    /// <summary>SQL Server types whose values are read as .NET strings and are therefore ever subject to anonymization.</summary>
     private static readonly HashSet<string> AnonymizableSqlTypes = new(StringComparer.OrdinalIgnoreCase)
     {
         "char", "varchar", "text", "nchar", "nvarchar", "ntext"
@@ -36,7 +35,6 @@ internal sealed class TableSchemaRenderer
         SchemaRenderingContext? context = null,
         SchemaObjectIdentity? interactiveIdentity = null)
     {
-        // Query columns list
         string columnsSql = """
             SELECT 
                 c.name AS ColumnName,
@@ -94,18 +92,10 @@ internal sealed class TableSchemaRenderer
         return sb.ToString();
     }
 
-
-
-    /// <summary>How a column's string values are currently handled by the anonymization pipeline.</summary>
     private enum ColumnAnonymizationState
     {
-        /// <summary>Not anonymized — either never a string type, or excluded by configuration.</summary>
         None,
-
-        /// <summary>Regular scramble/hash masking.</summary>
         Masked,
-
-        /// <summary>Reversible, searchable tokenization (see <c>Anonymizer.Tokenize</c>).</summary>
         SearchableToken
     }
 
@@ -274,7 +264,6 @@ internal sealed class TableSchemaRenderer
 
     public static async Task<string> GetRoutineSchemaMarkdownAsync(DbConnection connection, string routineName, CancellationToken cancellationToken, SchemaRenderingContext? context = null)
     {
-        // Query DDL Definition
         string? ddl = await DatabaseCommandExecutor.QueryFirstOrDefaultAsync<string?>(
             connection, "SELECT definition FROM sys.sql_modules WHERE object_id = OBJECT_ID(@RoutineName)",
                 static row => row.GetStringOrNull(0), cancellationToken,

@@ -7,10 +7,6 @@ using SqlToAi.Domain;
 
 namespace SqlToAi.Database;
 
-/// <summary>
-/// Validates a SQL query using <c>SET NOEXEC ON</c> within a rollback transaction,
-/// guarded by the same whitelist and access-level checks as query execution.
-/// </summary>
 public sealed class QueryValidationService : IQueryValidationService
 {
     private static readonly Action<ILogger, string, string, Exception?> LogValidationFailed =
@@ -25,7 +21,6 @@ public sealed class QueryValidationService : IQueryValidationService
     private readonly DatabaseTargetResolver _targets;
     private readonly ILogger<QueryValidationService> _logger;
 
-    /// <summary>Initializes a new instance of <see cref="QueryValidationService"/>.</summary>
     public QueryValidationService(
         IDatabaseConnectionFactory connectionFactory,
         IQuerySafetyValidator querySafetyValidator,
@@ -39,7 +34,6 @@ public sealed class QueryValidationService : IQueryValidationService
         _logger = logger;
     }
 
-    /// <inheritdoc/>
     public Task<Result<string>> ValidateQueryAsync(
         string databaseName,
         string query,
@@ -48,15 +42,12 @@ public sealed class QueryValidationService : IQueryValidationService
         return ValidateQueryAsync(databaseName, query, parameters: null, cancellationToken);
     }
 
-    /// <inheritdoc/>
     public async Task<Result<string>> ValidateQueryAsync(
         string databaseName,
         string query,
         object? parameters,
         CancellationToken cancellationToken = default)
     {
-        // Resolve the caller's qualified target once; malformed, unqualified or unknown targets
-        // are rejected with SQL-AI-0001 before any validation or database work.
         var targetResult = _targets.Resolve(databaseName);
         if (targetResult.IsFailure)
         {
@@ -64,9 +55,7 @@ public sealed class QueryValidationService : IQueryValidationService
         }
         DatabaseTargetContext target = targetResult.Value;
 
-        // 1-5. Run the shared 6-stage guardrail pipeline. QueryValidationService is the only
-        // service that allows SchemaOnly access — it is meant to validate schema queries
-        // without ever touching data.
+        // Only this service allows SchemaOnly access: it validates schema queries without touching data.
         var safetyResult = await _querySafetyValidator
             .ValidateTargetQuerySafetyAsync(target, query, allowSchemaOnly: true, cancellationToken)
             .ConfigureAwait(false);

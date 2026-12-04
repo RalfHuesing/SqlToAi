@@ -51,16 +51,13 @@ public sealed class ShowplanXmlParserIntegrationTests
         Assert.False(plan.Truncated);
         Assert.NotEmpty(plan.Nodes);
 
-        // Root must have parent_id = null
         var root = plan.Nodes[0];
         Assert.Null(root.ParentId);
 
-        // The query touches FakeProjects; at least one node must identify that object
         var tableNode = plan.Nodes.FirstOrDefault(n => n.Object?.Table == "FakeProjects");
         Assert.NotNull(tableNode);
         Assert.Equal("dbo", tableNode.Object?.Schema);
 
-        // Strict plan data protection check on real SQL Server output
         string json = JsonSerializer.Serialize(plan, McpJsonContext.Default.ExplainQueryResult);
         Assert.DoesNotContain(secretLiteral, json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("StatementText", json, StringComparison.OrdinalIgnoreCase);
@@ -96,7 +93,6 @@ public sealed class ShowplanXmlParserIntegrationTests
         var root = plan.Nodes[0];
         Assert.Null(root.ParentId);
 
-        // All child nodes must reference valid visible parents
         var nodeIds = plan.Nodes.Select(n => n.NodeId).ToHashSet();
         foreach (var node in plan.Nodes.Skip(1))
         {

@@ -6,7 +6,6 @@ namespace SqlToAi.Tests.Anonymization;
 
 internal sealed record RuleRowData(string DatabasePattern, string TablePattern, string ColumnPattern, bool Anonymize, string SchemaPattern = "%");
 
-/// <summary>Bundles the mock connection's two independent boolean behaviors into one parameter object.</summary>
 internal sealed record MockConnectionFlags(
     bool ThrowException = false,
     bool HasSchemaPatternColumn = false,
@@ -32,10 +31,6 @@ internal sealed class DummyConnectionFactory : IDatabaseConnectionFactory
     }
 }
 
-/// <summary>
-/// Factory for <c>AnonymizationRuleProvider</c> mock connections, built on the shared
-/// <see cref="FakeDbConnection"/>/<see cref="FakeDbCommand"/>/<see cref="FakeDbDataReader"/> plumbing.
-/// </summary>
 internal static class MockConnection
 {
     public static FakeDbConnection Create(

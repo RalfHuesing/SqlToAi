@@ -13,11 +13,6 @@ using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// Milestone 3.3 acceptance tests: verifies server discovery (sql_list_servers),
-/// explicit server-qualified database listing (sql_list_databases), and partial matching (sql_search_databases).
-/// Verifies zero database calls for server discovery, strict pre-check validation, and cross-server catalog isolation.
-/// </summary>
 public sealed class ServerDiscoveryTargetIsolationTests
 {
     private sealed class DiscoveryTrackingConnectionFactory : IDatabaseConnectionFactory
@@ -354,7 +349,7 @@ public sealed class ServerDiscoveryTargetIsolationTests
         Assert.True(matchNone.IsSuccess);
         Assert.Empty(matchNone.Value.Names);
 
-        // Searching for server alias does not match because search operates on raw DB name only
+        // The search operates on the raw database name only, so the server alias does not match.
         var matchAlias = await service.SearchDatabasesAsync("alpha", "alpha", TestContext.Current.CancellationToken);
         Assert.True(matchAlias.IsSuccess);
         Assert.Empty(matchAlias.Value.Names);

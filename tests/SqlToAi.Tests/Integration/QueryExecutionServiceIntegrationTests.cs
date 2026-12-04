@@ -31,7 +31,6 @@ public sealed class QueryExecutionServiceIntegrationTests
 
         Assert.True(result.IsSuccess, IntegrationAssertions.FormatFailure(result));
         Assert.NotEmpty(result.Value.Data);
-        // The output is a single JSON line with both columns
         Assert.Contains("\"One\":1", result.Value.Data);
         Assert.Contains("Hello", result.Value.Data);
     }
@@ -39,7 +38,6 @@ public sealed class QueryExecutionServiceIntegrationTests
     [Fact]
     public async Task ExecuteQueryAsync_ShouldReturnRowsFromKnownTable()
     {
-        // Fictional project table is more controlled
         var result = await _fx.QueryExecutionService.ExecuteQueryAsync(
             _target,
             "SELECT TOP 5 Mandant FROM dbo.FakeProjects",
@@ -86,7 +84,6 @@ public sealed class QueryExecutionServiceIntegrationTests
     {
         // Even though the rollback protects the DB, the pipeline must reject the statement
         // up front so it never reaches the server.
-        // We force ReadOnly access level to test the read-only guard.
         var service = BuildExecutionServiceWithOptions(_fx.Options, new FakeAccessLevelProvider(AccessLevel.ReadOnly));
 
         var result = await service.ExecuteQueryAsync(
@@ -102,14 +99,9 @@ public sealed class QueryExecutionServiceIntegrationTests
     [Fact]
     public async Task ExecuteQueryAsync_ShouldBlock_SpExecuteSqlEmbeddedCommitExploit_AndNotMutateData()
     {
-        // Reproduces the exact documented bypass (audit finding 2) end-to-end against the real
-        // SQL Server: sp_executesql with an embedded COMMIT, sent against a database forced to a
-        // non-ReadWrite AccessLevel while still using the real 'Agent' SQL login from
-        // appsettings.json â€” which, per AccessCheckSql, genuinely has DELETE rights on DemoDB
-        // (ReadWrite is only withheld here by our own AccessLevelProvider override, not by
-        // underlying SQL permissions) â€” exactly the "shared login controlled via AccessCheckSql"
-        // scenario the finding describes. Proves both that the call is rejected AND that no row
-        // was actually deleted.
+        // sp_executesql with an embedded COMMIT against a forced non-ReadWrite level. The real SQL
+        // login genuinely has DELETE rights, so only the level override withholds ReadWrite.
+        // The call must be rejected and no row may be deleted.
         var service = BuildExecutionServiceWithOptions(_fx.Options, new FakeAccessLevelProvider(AccessLevel.ReadOnly));
 
         long countBefore = await CountFakeProjectsAsync();
@@ -171,7 +163,6 @@ public sealed class QueryExecutionServiceIntegrationTests
     [Fact]
     public async Task ExecuteQueryAsync_ShouldCapRows_AtMaxRowLimit()
     {
-        // Force the cap with a low MaxRowLimit via a dedicated options instance
         var options = CloneOptions();
         options.QueryExecution.MaxRowLimit = 2;
         var service = BuildExecutionServiceWithOptions(options);
@@ -208,16 +199,13 @@ public sealed class QueryExecutionServiceIntegrationTests
     [Fact]
     public async Task ExecuteQueryAsync_ShouldAnonymizePii_AgainstRealTable()
     {
-        // Pick a table with a varchar column likely to contain real values. We do not assert
-        // specific content â€” only that the call succeeds and the output is well-formed JSON.
         var result = await _fx.QueryExecutionService.ExecuteQueryAsync(
             _target,
             "SELECT TOP 1 Ausfuehrer FROM dbo.FakeContacts",
             null,
             TestContext.Current.CancellationToken);
 
-        // The table may be empty â€” that is a valid result, no anonymization assertion possible.
-        // We only assert the call did not fail (would indicate the service is mis-wired).
+        // The table may be empty, so no anonymization assertion is possible; only a mis-wired service fails here.
         Assert.True(
             result.IsSuccess || result.Error.Code == SqlToAiError.QueryErrorCode,
             IntegrationAssertions.FormatFailure(result));
@@ -235,10 +223,6 @@ public sealed class QueryExecutionServiceIntegrationTests
         Assert.True(result.IsFailure);
         Assert.Equal(SqlToAiError.QueryErrorCode, result.Error.Code);
     }
-
-    // -------------------------------------------------------------------------
-    // Helpers
-    // -------------------------------------------------------------------------
 
     private SqlToAi.Configuration.SqlToAiOptions CloneOptions() => new()
     {

@@ -11,12 +11,6 @@ using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// M2.3 acceptance follow-ups: token scoping when <em>both</em> owners are anonymized (so the
-/// scoped resolver is genuinely exercised, not bypassed by a non-anonymized access level), a
-/// rule-exemption contrast across owners, ordinally case-distinct raw databases, and composed
-/// positive query-validation cases over the real guard pipeline.
-/// </summary>
 public sealed class QueryExecutionTargetScopeTests
 {
     private const string TestTarget = TestConstants.QualifiedDatabaseName;
@@ -28,12 +22,12 @@ public sealed class QueryExecutionTargetScopeTests
         var (options, factory) = BuildBothAnonymizedEnvironment();
         var service = BuildExecutionService(options, factory);
 
-        // 1. Identical fictional plaintext on both owners mints two distinct scoped tokens.
+        // Identical fictional plaintext on both owners mints two distinct scoped tokens.
         string testToken = ExtractColumnValue(await Execute(service, factory, TestTarget, "SELECT Secret FROM T"), "Secret");
         string prodToken = ExtractColumnValue(await Execute(service, factory, ProdTarget, "SELECT Secret FROM T"), "Secret");
         Assert.NotEqual(testToken, prodToken);
 
-        // 2. Each owner's own token substitutes back to the shared plaintext in its own scope.
+        // Each owner's own token substitutes back to the shared plaintext in its own scope.
         Assert.Equal(
             "SELECT * FROM T WHERE Secret = 'shared-secret'",
             await ExecuteCapturingSql(service, factory, TestTarget, $"SELECT * FROM T WHERE Secret = '{testToken}'"));
@@ -41,7 +35,7 @@ public sealed class QueryExecutionTargetScopeTests
             "SELECT * FROM T WHERE Secret = 'shared-secret'",
             await ExecuteCapturingSql(service, factory, ProdTarget, $"SELECT * FROM T WHERE Secret = '{prodToken}'"));
 
-        // 3. Each token is foreign in the other owner's scope and stays literal SQL text.
+        // Each token is foreign in the other owner's scope and stays literal SQL text.
         Assert.Equal(
             $"SELECT * FROM T WHERE Secret = '{testToken}'",
             await ExecuteCapturingSql(service, factory, ProdTarget, $"SELECT * FROM T WHERE Secret = '{testToken}'"));
@@ -220,8 +214,6 @@ public sealed class QueryExecutionTargetScopeTests
         return result.Value.Data;
     }
 
-    /// <summary>Runs an ingress query and returns the command text the factory's last connection
-    /// actually executed — the ground truth for substitution versus literal token text.</summary>
     private static async Task<string> ExecuteCapturingSql(
         QueryExecutionService service, TargetRowsConnectionFactory factory, string target, string query)
     {

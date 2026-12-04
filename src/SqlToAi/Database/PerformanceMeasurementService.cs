@@ -9,9 +9,6 @@ using SqlToAi.Domain;
 
 namespace SqlToAi.Database;
 
-/// <summary>
-/// Service for measuring server-side query performance (STATISTICS IO/TIME) and parsing execution plans.
-/// </summary>
 public sealed class PerformanceMeasurementService : IPerformanceMeasurementService
 {
     private static readonly Action<ILogger, string, Exception?> LogMeasurementFailed =
@@ -23,7 +20,6 @@ public sealed class PerformanceMeasurementService : IPerformanceMeasurementServi
     private readonly QueryExecutionDependencies _dependencies;
     private readonly ILogger<PerformanceMeasurementService> _logger;
 
-    /// <summary>Initializes a new instance of <see cref="PerformanceMeasurementService"/>.</summary>
     internal PerformanceMeasurementService(
         QueryExecutionDependencies dependencies,
         ILogger<PerformanceMeasurementService> logger)
@@ -32,7 +28,6 @@ public sealed class PerformanceMeasurementService : IPerformanceMeasurementServi
         _logger = logger;
     }
 
-    /// <inheritdoc/>
     public Task<Result<PerformanceMeasurementResult>> MeasurePerformanceAsync(
         string databaseName,
         string query,
@@ -41,7 +36,6 @@ public sealed class PerformanceMeasurementService : IPerformanceMeasurementServi
         return MeasurePerformanceAsync(new QueryPerformanceArgs(databaseName, query), cancellationToken);
     }
 
-    /// <inheritdoc/>
     public Task<Result<PerformanceMeasurementResult>> MeasurePerformanceAsync(
         QueryPerformanceArgs args,
         CancellationToken cancellationToken = default)
@@ -64,7 +58,6 @@ public sealed class PerformanceMeasurementService : IPerformanceMeasurementServi
             return validationError;
         }
 
-        // Keep measurement subject to the same query safety checks as execution.
         var safetyResult = await _dependencies.QuerySafetyValidator
             .ValidateTargetQuerySafetyAsync(target, args.Query, allowSchemaOnly: false, cancellationToken)
             .ConfigureAwait(false);
@@ -240,11 +233,6 @@ public sealed class PerformanceMeasurementService : IPerformanceMeasurementServi
         return (xmlPlanText, perRunMessages);
     }
 
-    /// <summary>
-    /// Detects a SQL Server permission error by matching a known error number
-    /// (e.g. 262 for SHOWPLAN) or a case-insensitive keyword in the message
-    /// (e.g. "SHOWPLAN" or "VIEW SERVER STATE").
-    /// </summary>
     internal static bool IsPermissionError(SqlException ex, int errorNumber, string keyword) =>
         ex.Number == errorNumber || ex.Message.Contains(keyword, StringComparison.OrdinalIgnoreCase);
 
@@ -327,11 +315,9 @@ public sealed class PerformanceMeasurementService : IPerformanceMeasurementServi
                 switch (usage)
                 {
                     case "EQUALITY":
-                        // Key columns honour the Descending attribute from the XML plan.
                         equality.AddRange(WithDescendingSuffix(cg, ns, cols));
                         break;
                     case "INEQUALITY":
-                        // Key columns honour the Descending attribute from the XML plan.
                         inequality.AddRange(WithDescendingSuffix(cg, ns, cols));
                         break;
                     case "INCLUDE":
@@ -352,14 +338,6 @@ public sealed class PerformanceMeasurementService : IPerformanceMeasurementServi
         }
     }
 
-    /// <summary>
-    /// Returns the given key-column names with a " DESC" suffix appended for each
-    /// column whose sibling <c>Descending="True"</c> attribute is set on the
-    /// matching <c>&lt;Column&gt;</c> child of <paramref name="columnGroup"/>.
-    /// The check is case-insensitive and exact: anything other than the literal
-    /// string "True" leaves the column ascending. Order and count of
-    /// <paramref name="names"/> is preserved.
-    /// </summary>
     private static List<string> WithDescendingSuffix(XElement columnGroup, XNamespace ns, List<string> names)
     {
         var columns = columnGroup.Elements(ns + "Column").ToList();
@@ -387,8 +365,6 @@ public sealed class PerformanceMeasurementService : IPerformanceMeasurementServi
             return null;
         }
 
-        // Strip schema/brackets from the table identifier to derive a short index name.
-        // "[dbo].[Orders]" -> "Orders"
         var tableForName = table
             .Replace("[", string.Empty, StringComparison.Ordinal)
             .Replace("]", string.Empty, StringComparison.Ordinal);
@@ -399,9 +375,6 @@ public sealed class PerformanceMeasurementService : IPerformanceMeasurementServi
         }
 
         var keyCols = equality.Concat(inequality).ToList();
-        // Index name: IX_<Table>_<FirstCol>[__<SecondCol>]. Single underscore between
-        // table and first column, double underscore between multiple key columns for
-        // readability.
         string nameSuffix = keyCols.Count switch
         {
             0 => string.Empty,

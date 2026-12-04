@@ -12,9 +12,6 @@ namespace SqlToAi.Database;
 
 #pragma warning disable CA1848 // Use the LoggerMessage delegates
 
-/// <summary>
-/// Retrieves server and database environment metadata through a fixed, read-only diagnostic query.
-/// </summary>
 public sealed class EnvironmentService : IEnvironmentService
 {
     private const string MetadataQuery = """
@@ -51,7 +48,6 @@ public sealed class EnvironmentService : IEnvironmentService
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    /// <inheritdoc/>
     public Task<Result<DatabaseEnvironmentResult>> GetEnvironmentAsync(
         string databaseName,
         CancellationToken cancellationToken = default)
@@ -71,7 +67,6 @@ public sealed class EnvironmentService : IEnvironmentService
         return GetEnvironmentAsync(targetResult.Value, cancellationToken);
     }
 
-    /// <inheritdoc/>
     public async Task<Result<DatabaseEnvironmentResult>> GetEnvironmentAsync(
         DatabaseTargetContext target,
         CancellationToken cancellationToken = default)

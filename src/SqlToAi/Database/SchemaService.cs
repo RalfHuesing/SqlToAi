@@ -309,7 +309,6 @@ public sealed class SchemaService : ISchemaService
             await using var connection = _connectionFactory.CreateTargetConnection(target, verified.Access.LoginLevel);
             await PrimaryConnection.OpenTargetAsync(connection, target, verified.Access.LoginLevel, cancellationToken);
 
-            // 1. Identify object type
             var typeCode = await DatabaseCommandExecutor.QueryFirstOrDefaultAsync<string?>(
                 connection, "SELECT RTRIM(type) FROM sys.objects WHERE object_id = OBJECT_ID(@ObjectName)",
                 static row => row.GetStringOrNull(0), cancellationToken,

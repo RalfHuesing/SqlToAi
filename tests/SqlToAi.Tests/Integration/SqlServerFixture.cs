@@ -11,10 +11,7 @@ using SqlToAi.Security;
 
 namespace SqlToAi.Tests.Integration;
 
-/// <summary>
-/// Shared fixture for live SQL integration tests.
-/// Explicitly loads the copied DemoDB example and its test-only trust overlay instead of user settings.
-/// </summary>
+// Explicitly loads the copied DemoDB example and its test-only trust overlay instead of user settings.
 public sealed class SqlServerFixture
 {
     public SqlToAiOptions Options { get; }
@@ -123,9 +120,6 @@ public sealed class SqlServerFixture
 
 }
 
-/// <summary>
-/// xUnit v3 collection that shares a single <see cref="SqlServerFixture"/> across all integration test classes.
-/// </summary>
 [CollectionDefinition(Name, DisableParallelization = true)]
 public sealed class SqlServerCollectionFixture : ICollectionFixture<SqlServerFixture>
 {

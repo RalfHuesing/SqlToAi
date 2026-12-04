@@ -237,7 +237,6 @@ public sealed class EnvironmentServiceTests
     public async Task GetEnvironmentAsync_MissingFieldsAreReportedInUnavailableFieldsAndNeverAsZeroOrFalse()
     {
         var (service, factory) = CreateService();
-        // ProductMajorVersion is null, IsReadOnly is null, Edition is null
         factory.ReaderHandler = _ => new FakeDbDataReader(EnvironmentColumns,
             [["16.0.4180.1", null, null, 3, (byte)160, "Latin1_General_CI_AS", "ONLINE", null]]);
 
@@ -303,7 +302,6 @@ public sealed class EnvironmentServiceTests
             IsReadOnly: null,
             UnavailableFields: ["product_major_version", "edition", "is_read_only"]);
 
-        // Test with McpJsonContext
         string json = JsonSerializer.Serialize(env, McpJsonContext.Default.DatabaseEnvironmentResult);
         using (var doc = JsonDocument.Parse(json))
         {
@@ -324,7 +322,6 @@ public sealed class EnvironmentServiceTests
             Assert.Equal(["product_major_version", "edition", "is_read_only"], unavailableArray);
         }
 
-        // Test with McpAnalysisJsonContext as well
         string analysisJson = JsonSerializer.Serialize(env, McpAnalysisJsonContext.Default.DatabaseEnvironmentResult);
         using (var doc = JsonDocument.Parse(analysisJson))
         {

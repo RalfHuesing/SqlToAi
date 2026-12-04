@@ -58,7 +58,6 @@ public sealed class ShowplanExecutionService : IShowplanExecutionService
             connection = _connectionFactory.CreateTargetConnection(target, loginLevel, pooling: false);
             await PrimaryConnection.OpenTargetAsync(connection, target, loginLevel, cancellationToken).ConfigureAwait(false);
 
-            // Batch 1: SET SHOWPLAN_XML ON
             await using (var onCmd = connection.CreateCommand())
             {
                 onCmd.CommandText = "SET SHOWPLAN_XML ON";
@@ -68,7 +67,6 @@ public sealed class ShowplanExecutionService : IShowplanExecutionService
             }
             showplanOnSucceeded = true;
 
-            // Batch 2: The query with bound parameters
             Result<string> planResult;
             await using (var queryCmd = connection.CreateCommand())
             {
@@ -79,7 +77,7 @@ public sealed class ShowplanExecutionService : IShowplanExecutionService
 
                 await using var reader = await queryCmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
 
-                // Positive result check: exactly one single-column, single-row showplan XML result
+                // Fail closed unless the result is exactly one single-column, single-row showplan XML.
                 if (reader.FieldCount != 1)
                 {
                     discardConnection = true;

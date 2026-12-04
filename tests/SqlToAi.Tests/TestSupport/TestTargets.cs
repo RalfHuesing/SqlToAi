@@ -5,10 +5,6 @@ using SqlToAi.Domain;
 
 namespace SqlToAi.Tests.TestSupport;
 
-/// <summary>
-/// Helpers for qualified database targets in tests: configures named servers on options
-/// instances and resolves qualified target strings to immutable contexts.
-/// </summary>
 internal static class TestTargets
 {
     internal static IOptions<SqlToAiOptions> BoundOptions => Options.Create(new SqlToAiOptions().WithNamedServers(ServerAlias));
@@ -17,7 +13,6 @@ internal static class TestTargets
 
     public const string AlternateServerAlias = "prod";
 
-    /// <summary>Adds named server entries so target resolution succeeds with these aliases.</summary>
     public static SqlToAiOptions WithNamedServers(this SqlToAiOptions options, params string[] aliases)
     {
         foreach (string alias in aliases)
@@ -33,7 +28,6 @@ internal static class TestTargets
         return options;
     }
 
-    /// <summary>Resolves a qualified target string through the production resolver.</summary>
     public static DatabaseTargetContext ResolveTarget(SqlToAiOptions options, string qualifiedTarget)
     {
         Result<DatabaseTargetContext> resolved = new DatabaseTargetResolver(options).Resolve(qualifiedTarget);

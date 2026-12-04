@@ -96,7 +96,6 @@ public sealed class EnvironmentToolSurfaceTests
     public async Task RegisteredSdk_DeniedOrExcludedDatabase_ReturnsSafetyCheckFailedBeforeConnection()
     {
         var options = ComposedTargetFixture.CreateConfiguration();
-        // Exclude alpha/SharedDb
         options.Servers["ALPHA"].ExcludedDatabases = ["SharedDb"];
         var fixture = new ComposedTargetFixture(options);
 

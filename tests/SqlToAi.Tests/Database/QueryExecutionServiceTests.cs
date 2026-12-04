@@ -11,22 +11,8 @@ using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// Unit tests for <see cref="QueryExecutionService"/>, focused on the service's own behaviour:
-/// transaction commit/rollback, ReadWrite override, multi-statement enforcement at write-allowed
-/// levels, and single-statement positive coverage. The pure pipeline outcomes (empty parameters,
-/// blocked database, AccessLevel.None/SchemaOnly, sp_executesql/mutating-keyword detection,
-/// multi-statement detection) are covered end-to-end in the dedicated
-/// <c>QuerySafetyValidatorTests</c> class (step-003 / DRY-T3). Anonymization/tokenization tests
-/// live in the second partial-class file <c>QueryExecutionServiceAnonymizationTests.cs</c> —
-/// split purely to stay within the project's per-file line-count budget.
-/// </summary>
 public sealed class QueryExecutionServiceTests
 {
-    // -------------------------------------------------------------------------
-    // Helpers: build service with configurable fakes
-    // -------------------------------------------------------------------------
-
     private static FakeQuerySafetyValidator BuildSafetyValidator(
         AccessLevel accessLevel,
         bool isAllowed,
@@ -59,10 +45,6 @@ public sealed class QueryExecutionServiceTests
             new AnonymizationDependencies(anonymizer), Options.Create(options), NullLogger<QueryExecutionService>.Instance);
     }
 
-    // -------------------------------------------------------------------------
-    // Tests: multi-statement positive coverage — false-positive guard for the detector.
-    // -------------------------------------------------------------------------
-
     [Theory]
     [InlineData("SELECT 1")]
     [InlineData("SELECT 1;")]           // trailing semicolon only — allowed
@@ -75,10 +57,6 @@ public sealed class QueryExecutionServiceTests
         // We only verify the multi-statement check passes; actual query execution may return stub data
         Assert.True(result.IsSuccess || result.Error.Code == SqlToAiError.QueryErrorCode);
     }
-
-    // -------------------------------------------------------------------------
-    // Tests: ReadWrite access level unlocks mutating statements (and commits them)
-    // -------------------------------------------------------------------------
 
     [Fact]
     public async Task ExecuteQueryAsync_ShouldAllowMutatingQuery_AndCommit_WhenReadWrite()

@@ -9,15 +9,8 @@ using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// Anonymization and tokenization tests for <see cref="QueryExecutionService"/>.
-/// </summary>
 public sealed class QueryExecutionServiceAnonymizationTests
 {
-    // -------------------------------------------------------------------------
-    // Tests: anonymization
-    // -------------------------------------------------------------------------
-
     [Fact]
     public async Task ExecuteQueryAsync_ShouldAnonymizeStrings_WhenReadOnlyAnonymized()
     {
@@ -320,20 +313,12 @@ public sealed class QueryExecutionServiceAnonymizationTests
         Assert.Equal([("dbo", "FakeConsultants", "SSN")], ruleProvider.Lookups);
     }
 
-
-
-    // -------------------------------------------------------------------------
-    // Tests: searchable tokenization (egress + ingress)
-    // -------------------------------------------------------------------------
-
     private static (QueryExecutionService Service, MockQueryConnectionFactory Factory, TokenVault Vault) BuildTokenizingService(
         SqlToAiOptions options, string stringValue, string columnName = "IBAN", string? baseColumnName = null,
         AccessLevel accessLevel = AccessLevel.ReadOnlyAnonymized)
     {
         var vault = new TokenVault();
-        // Defaults the resolved origin column to the alias itself (the common, non-aliased case)
-        // so pre-existing tests keep their original semantics; pass an explicit baseColumnName to
-        // exercise the alias-vs-origin distinction deliberately.
+        // The origin column defaults to the alias (non-aliased case); pass baseColumnName to test alias vs. origin.
         var factory = new MockQueryConnectionFactory(new MockQueryRowConfig(
             stringValue, ColumnName: columnName, Origin: new MockSchemaOrigin(BaseColumnName: baseColumnName ?? columnName)));
         var anonymizer = new Anonymizer(Options.Create(options), vault);
@@ -348,10 +333,7 @@ public sealed class QueryExecutionServiceAnonymizationTests
         return (service, factory, vault);
     }
 
-    /// <summary>
-    /// Deserializes the first JSONL row and returns a column's real string value — the result is
-    /// what an AI actually sees after JSON-decoding, unlike scanning the raw (Unicode-escaped) text.
-    /// </summary>
+    // Decodes the JSON so the value is what the AI sees; the raw text is Unicode-escaped.
     private static string ExtractColumnValue(string jsonLinesData, string columnName)
     {
         string firstLine = jsonLinesData.Split('\n', StringSplitOptions.RemoveEmptyEntries)[0];
@@ -364,8 +346,7 @@ public sealed class QueryExecutionServiceAnonymizationTests
     [InlineData(AccessLevel.ReadWriteAnonymized)]
     public async Task ExecuteQueryAsync_ShouldTokenizeEveryAnonymizedColumn_WhenTokenizationEnabled(AccessLevel accessLevel)
     {
-        // No column-name configuration anywhere — tokenization is a blanket mode switch, exactly
-        // like DefaultMode, so an arbitrarily named column gets tokenized automatically.
+        // Tokenization is a blanket mode switch like DefaultMode, so no column-name configuration is needed.
         const string realValue = "DE89370400440532013000";
         var options = AnonymizationTestHelper.BuildTokenizationOptions();
         var (service, _, vault) = BuildTokenizingService(options, realValue, columnName: "SomeArbitraryColumn", accessLevel: accessLevel);
@@ -448,7 +429,7 @@ public sealed class QueryExecutionServiceAnonymizationTests
         var service = new QueryExecutionService(
             factory,
             new FakeQuerySafetyValidator(
-                new FakeAccessLevelProvider(AccessLevel.ReadOnly), // plain ReadOnly, not anonymized
+                new FakeAccessLevelProvider(AccessLevel.ReadOnly),
                 new FakeReadOnlyGuard(true)),
             new AnonymizationDependencies(anonymizer, TokenResolver: resolver),
             Options.Create(options), NullLogger<QueryExecutionService>.Instance);
@@ -468,11 +449,9 @@ public sealed class QueryExecutionServiceAnonymizationTests
         var options = AnonymizationTestHelper.BuildTokenizationOptions();
         var (service, factory, _) = BuildTokenizingService(options, iban);
 
-        // 1. Egress: a first query hands the AI a token instead of the real IBAN.
         var first = await service.ExecuteQueryAsync(TestConstants.QualifiedDatabaseName, "SELECT IBAN FROM Accounts", null, TestContext.Current.CancellationToken);
         string token = ExtractColumnValue(first.Value.Data, "IBAN");
 
-        // 2. Ingress: the AI reuses that exact token in a follow-up query.
         await service.ExecuteQueryAsync(
             TestConstants.QualifiedDatabaseName, $"SELECT * FROM Accounts WHERE IBAN = '{token}'", null, TestContext.Current.CancellationToken);
 
@@ -481,15 +460,8 @@ public sealed class QueryExecutionServiceAnonymizationTests
             factory.LastConnection?.LastCommand?.CommandText);
     }
 
-    // -------------------------------------------------------------------------
-    // Tests: filtering the raw exception message returned to the AI on execution
-    // failure (audit finding — see tasks/audit-2026-07-24/01-security-guardrails.md and
-    // 02-anonymisierung-tokenisierung.md, "Detokenisierte Klartextwerte leaken über
-    // Fehlerpfad"). The log file deliberately still gets the full, untouched message — only
-    // what goes back to the AI as the tool's error response changes, and only when the
-    // database is anonymized/tokenized.
-    // -------------------------------------------------------------------------
-
+    // Execution errors can echo detokenized plaintext values. The AI-facing message is filtered only for
+    // anonymized targets; the log keeps the full exception.
     private const string SensitiveMarker = "secret-value-xyz";
 
     private static InvalidOperationException BuildSensitiveException() =>

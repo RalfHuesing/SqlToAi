@@ -4,9 +4,6 @@ using SqlToAi.Database;
 
 namespace SqlToAi.Mcp;
 
-/// <summary>
-/// Source generator context for JSON serialization/deserialization to support Native AOT.
-/// </summary>
 [JsonSourceGenerationOptions(
     PropertyNameCaseInsensitive = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull

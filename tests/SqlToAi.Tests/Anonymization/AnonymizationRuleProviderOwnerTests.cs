@@ -11,22 +11,12 @@ using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Anonymization;
 
-/// <summary>
-/// Verifies owner-scoped central-rule behavior: per-server provider settings, source resolution,
-/// cache partitioning by policy owner and effective source, failure and cancellation semantics.
-/// All cases are offline: fallback connections are simulated through the shared fake connection
-/// plumbing and dedicated connections through the provider's dedicated-connection test seam.
-/// </summary>
 public sealed class AnonymizationRuleProviderOwnerTests
 {
     private const string DefaultRulesTable = "dbo.AnonymizationRules";
 
-    /// <summary>
-    /// Thread-safe, target-aware factory: rule rows are keyed by <c>alias/database</c> (a "*"-keyed
-    /// entry serves every other target) and explicit failing targets simulate failed loads. Lists
-    /// and counters are lock-protected because parallel owner requests create connections at the
-    /// same time.
-    /// </summary>
+    // Rule rows are keyed by alias/database ("*" serves every other target). Lists and counters are
+    // lock-protected because parallel owner requests create connections at the same time.
     private sealed class TargetConnectionFactory : IDatabaseConnectionFactory
     {
         private const string AnyTarget = "*";
@@ -45,13 +35,11 @@ public sealed class AnonymizationRuleProviderOwnerTests
         public Action<string, FakeDbCommand>? BeforeExecute { get; init; }
         public List<(string Target, string Command)> Commands { get; } = [];
 
-        /// <summary>Serves the same rows for every requested target context.</summary>
         public TargetConnectionFactory(List<RuleRowData> rows)
             : this(new Dictionary<string, List<RuleRowData>> { [AnyTarget] = rows })
         {
         }
 
-        /// <summary>Serves per-target rows; unconfigured targets fall back to a "*"-keyed entry.</summary>
         public TargetConnectionFactory(Dictionary<string, List<RuleRowData>> rowsByTarget, HashSet<string>? failingTargets = null)
         {
             _rowsByTarget = rowsByTarget;
@@ -98,10 +86,6 @@ public sealed class AnonymizationRuleProviderOwnerTests
         public DbConnection CreateConnection(string? databaseName = null) => throw new NotSupportedException();
     }
 
-    /// <summary>
-    /// Connection-creation seam for dedicated sources: records every dedicated load and serves
-    /// queued per-load rule rows (successful loads) or one fixed failing connection.
-    /// </summary>
     private sealed class DedicatedConnectionFactory
     {
         private readonly object _gate = new();

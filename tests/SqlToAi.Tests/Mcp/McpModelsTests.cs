@@ -9,19 +9,12 @@ using SqlToAi.Mcp;
 
 namespace SqlToAi.Tests.Mcp;
 
-/// <summary>
-/// Unit tests for JSON-RPC 2.0 and MCP message model serialization/deserialization.
-/// </summary>
 public sealed class McpModelsTests
 {
     private static readonly JsonSerializerOptions Options = new(JsonSerializerOptions.Default)
     {
         PropertyNameCaseInsensitive = true
     };
-
-    // -------------------------------------------------------------------------
-    // ToolDefinition
-    // -------------------------------------------------------------------------
 
     [Fact]
     public void ToolDefinition_ShouldSerialize_WithRequiredProperties()
@@ -48,10 +41,6 @@ public sealed class McpModelsTests
         Assert.Contains("required", json);
     }
 
-    // -------------------------------------------------------------------------
-    // ToolCallResult helpers
-    // -------------------------------------------------------------------------
-
     [Fact]
     public void ToolCallResult_Success_ShouldNotBeError()
     {
@@ -70,10 +59,6 @@ public sealed class McpModelsTests
         Assert.Single(result.Content);
         Assert.Contains("SQL-AI-0104", result.Content[0].Text);
     }
-
-    // -------------------------------------------------------------------------
-    // Server options
-    // -------------------------------------------------------------------------
 
     [Fact]
     public async Task ServerOptions_ShouldAdvertiseServerInfo()
@@ -110,14 +95,9 @@ public sealed class McpModelsTests
             ["SqlToAi:Servers:primary:Server"] = "test-host"
         }).Build();
 
-    // -------------------------------------------------------------------------
-    // McpConstants completeness
-    // -------------------------------------------------------------------------
-
     [Fact]
     public void McpConstants_ToolNames_ShouldMatchSpecification()
     {
-        // All current tools must be present
         var tools = new[]
         {
             McpConstants.ToolListServers,

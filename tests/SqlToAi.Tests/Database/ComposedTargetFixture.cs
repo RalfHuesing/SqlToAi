@@ -100,7 +100,7 @@ internal sealed class ComposedTargetFixture
     internal sealed record ConnectionObservation(string Owner, DatabaseTargetContext? Target, SqlConnectionStringBuilder Settings);
     internal sealed record CommandObservation(string Target, string Sql, CancellationToken Token);
 
-    /// <summary>Exercises production connection construction before substituting the unopened physical boundary.</summary>
+    // Builds connections with the production factory, then substitutes the unopened physical boundary.
     internal sealed class RecordingPhysicalBoundary(IOptions<SqlToAiOptions> options) : IDatabaseConnectionFactory
     {
         private readonly SqlConnectionFactory _production = new(options);

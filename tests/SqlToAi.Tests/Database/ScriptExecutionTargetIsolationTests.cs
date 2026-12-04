@@ -11,24 +11,10 @@ using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// M2.4 acceptance: script execution resolves the qualified target once at entry, carries one
-/// immutable target context through every preflight batch, connection and batch execution, and
-/// keeps same-raw-name owners isolated under alternating and parallel requests. Uses the real
-/// guard pipeline (<see cref="QuerySafetyValidator"/> + <see cref="AccessLevelProvider"/> + grant-derived
-/// access levels), the real <see cref="QueryExecutionService"/> batch executor and the real
-/// <see cref="TokenVault"/>/<see cref="Anonymizer"/>/<see cref="QueryTokenResolver"/> chain over
-/// target-aware database doubles — not mocked booleans alone.
-/// </summary>
 public sealed class ScriptExecutionTargetIsolationTests
 {
     private const string TestTarget = TestConstants.QualifiedDatabaseName;
     private const string ProdTarget = TestConstants.AlternateQualifiedDatabaseName;
-
-    // -------------------------------------------------------------------------
-    // Entry resolution: invalid targets never touch SQL work, including the
-    // empty-script edge where resolution must still happen first.
-    // -------------------------------------------------------------------------
 
     [Theory]
     [InlineData("DemoDB", "SELECT 1")]            // unqualified raw name
@@ -86,11 +72,6 @@ public sealed class ScriptExecutionTargetIsolationTests
         Assert.Empty(executor.RecordedTargets);
     }
 
-    // -------------------------------------------------------------------------
-    // Canonical alias: case-variant input resolves to one canonical label in the
-    // report while the raw physical database reaches the factory.
-    // -------------------------------------------------------------------------
-
     [Fact]
     public async Task ExecuteAsync_CanonicalizesAliasCase_InReportAndReachesRawPhysicalDatabase()
     {
@@ -107,12 +88,6 @@ public sealed class ScriptExecutionTargetIsolationTests
         Assert.Equal(TestConstants.DatabaseName, target.DatabaseName);
         Assert.All(executor.RecordedTargets, name => Assert.Equal(TestTarget, name));
     }
-
-    // -------------------------------------------------------------------------
-    // Alternating same-raw-name owners with >=2 GO batches and repeat counts:
-    // every batch of a script uses one identical target; rights, rows and rules
-    // stay with the owner.
-    // -------------------------------------------------------------------------
 
     [Fact]
     public async Task AlternatingScriptsWithRepeatCounts_KeepTargetRightsRowsAndRulesSeparate()
@@ -158,11 +133,6 @@ public sealed class ScriptExecutionTargetIsolationTests
         // The rule provider was consulted only for the anonymized owner, with its own identity.
         Assert.All(ruleProvider.Owners, owner => Assert.Equal(TestTarget, owner));
     }
-
-    // -------------------------------------------------------------------------
-    // Parallel same-raw-name scripts: genuine cross-owner overlap at the
-    // connection-open boundary, per-owner rows and one target per script batch.
-    // -------------------------------------------------------------------------
 
     [Fact]
     public async Task ParallelSameRawNameScripts_DoNotLeakTargetOrState()
@@ -215,12 +185,6 @@ public sealed class ScriptExecutionTargetIsolationTests
         Assert.Equal(6, factory.CreatedTargets.Count(target => target.QualifiedName == ProdTarget));
     }
 
-    // -------------------------------------------------------------------------
-    // Token scoping: script egress mints owner-scoped tokens; scripts themselves
-    // keep token text literal (no resolution ingress for scripts); the existing
-    // query ingress resolves same-scope tokens only.
-    // -------------------------------------------------------------------------
-
     [Fact]
     public async Task ScriptEgressMintsScopedToken_QueryResolvesSameScope_ScriptStaysLiteral()
     {
@@ -229,14 +193,14 @@ public sealed class ScriptExecutionTargetIsolationTests
         var service = BuildScriptService(options, factory, out var executor, vault: sharedVault);
         var queryService = BuildQueryService(options, factory, vault: sharedVault);
 
-        // 1. Egress through a script on the test owner mints a scoped token.
+        // Egress through a script on the test owner mints a scoped token.
         var egress = await service.ExecuteAsync(
             BuildRequest("SELECT Secret FROM T", TestTarget), TestContext.Current.CancellationToken);
         Assert.True(egress.Status == ScriptExecutionStatus.Success, egress.Error?.Message);
         string token = ExtractColumnValue(egress.Batches[0].Executions[0].Data, "Secret");
         Assert.StartsWith(options.Anonymizer.Tokenization.Prefix, token, StringComparison.Ordinal);
 
-        // 2. A script containing the token text keeps it as literal SQL text — scripts do not
+        // A script containing the token text keeps it as literal SQL text — scripts do not
         //    resolve tokens.
         var literal = await service.ExecuteAsync(
             BuildRequest($"SELECT Secret FROM T WHERE Secret = '{token}'", TestTarget),
@@ -244,7 +208,7 @@ public sealed class ScriptExecutionTargetIsolationTests
         Assert.True(literal.Status == ScriptExecutionStatus.Success, literal.Error?.Message);
         Assert.Contains($"WHERE Secret = '{token}'", factory.LastConnection?.LastCommand?.CommandText, StringComparison.Ordinal);
 
-        // 3. The existing supported query ingress on the same target resolves the token back to
+        // The existing supported query ingress on the same target resolves the token back to
         //    the real value.
         await queryService.ExecuteQueryAsync(
             TestTarget, $"SELECT * FROM T WHERE Secret = '{token}'", null, TestContext.Current.CancellationToken);
@@ -252,17 +216,13 @@ public sealed class ScriptExecutionTargetIsolationTests
             "SELECT * FROM T WHERE Secret = 'test-row'",
             factory.LastConnection?.LastCommand?.CommandText);
 
-        // 4. The same token inside the prod owner's query scope is foreign and stays literal.
+        // The same token inside the prod owner's query scope is foreign and stays literal.
         await queryService.ExecuteQueryAsync(
             ProdTarget, $"SELECT * FROM T WHERE Secret = '{token}'", null, TestContext.Current.CancellationToken);
         Assert.Equal(
             $"SELECT * FROM T WHERE Secret = '{token}'",
             factory.LastConnection?.LastCommand?.CommandText);
     }
-
-    // -------------------------------------------------------------------------
-    // Helpers.
-    // -------------------------------------------------------------------------
 
     private static (SqlToAiOptions Options, TargetRowsConnectionFactory Factory) BuildIsolationEnvironment()
     {
@@ -323,8 +283,6 @@ public sealed class ScriptExecutionTargetIsolationTests
     private static ScriptExecutionRequest BuildRequest(string text, string target) =>
         new(new SqlScriptFile("script.sql", text, "UTF-8"), target);
 
-    /// <summary>Wraps the real <see cref="QueryExecutionService"/> batch executor and records the
-    /// target identity of every executed batch so per-batch target fidelity is observable.</summary>
     private sealed class RecordingDelegatingBatchExecutor(IQueryBatchExecutor inner) : IQueryBatchExecutor
     {
         private readonly object _gate = new();

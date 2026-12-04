@@ -41,9 +41,7 @@ internal sealed class ScriptExecutionService : IScriptExecutionService
         ScriptExecutionRequest request,
         CancellationToken cancellationToken = default)
     {
-        // Resolve the caller's qualified target exactly once before any database work, including
-        // the empty-script edge: malformed, unqualified or unknown targets fail here with
-        // SQL-AI-0001 and never open a connection.
+        // Resolved before any other work, even for an empty script, so a bad target never opens a connection.
         var targetResult = _targets.Resolve(request.DatabaseName);
         if (targetResult.IsFailure)
         {

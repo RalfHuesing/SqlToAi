@@ -93,10 +93,6 @@ public sealed class AnonymizationPolicyResolverTests
         Assert.Equal([accessLevel, accessLevel], ruleProvider.Levels);
     }
 
-    // -------------------------------------------------------------------------
-    // Tests: IsTokenizationActive
-    // -------------------------------------------------------------------------
-
     [Fact]
     public void IsTokenizationActive_ShouldBeFalse_WhenTokenizationDisabled()
     {

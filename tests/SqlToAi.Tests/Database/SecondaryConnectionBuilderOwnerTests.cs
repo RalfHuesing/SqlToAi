@@ -6,12 +6,6 @@ using SqlToAi.Domain;
 
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// Verifies the context-aware provider source resolution: without a dedicated secondary server the
-/// owner's primary endpoint is used (with the explicit provider database or the target's raw
-/// database); a dedicated secondary server requires its own explicit raw database, uses its own
-/// authentication/TLS settings and never touches the primary connection factory.
-/// </summary>
 public sealed class SecondaryConnectionBuilderOwnerTests
 {
     private static NamedServerOptions BuildOwner(string endpoint = "primary-host") => new()

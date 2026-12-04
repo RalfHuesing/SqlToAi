@@ -12,7 +12,6 @@ namespace SqlToAi.Tests.Database;
 
 #pragma warning disable CS8765
 
-/// <summary>Covers <see cref="SchemaService"/>'s "Anonymized" column annotation specifically — split out from <see cref="SchemaServiceTests"/> to keep both files under the line-count limit.</summary>
 public sealed class SchemaServiceAnonymizationTests
 {
     [Fact]
@@ -56,7 +55,6 @@ public sealed class SchemaServiceAnonymizationTests
     [InlineData(AccessLevel.ReadOnlyAnonymized)]
     public async Task GetSchemaAsync_ShouldAnnotateAnonymizedColumn_UsingPolicyResolver(AccessLevel accessLevel)
     {
-        // Arrange — mock schema returns CustomerId (int, PK/Identity) and Email (varchar, nullable).
         var options = new SqlToAiOptions().WithNamedServers(TestTargets.ServerAlias);
         switch (accessLevel)
         {
@@ -82,10 +80,8 @@ public sealed class SchemaServiceAnonymizationTests
 
         var service = new SchemaService(mockFactory, accessLevelProvider, catalog, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
 
-        // Act
         var result = await service.GetSchemaAsync(TestConstants.QualifiedDatabaseName, "dbo.Customers", TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.IsSuccess);
         Assert.Contains("Anonymized", result.Value);
         if (accessLevel.RequiresAnonymization())
@@ -108,8 +104,6 @@ public sealed class SchemaServiceAnonymizationTests
     [InlineData(AccessLevel.ReadOnlyAnonymized)]
     public async Task GetSchemaAsync_ShouldAnnotateSearchableColumn_AsYesSearchable(AccessLevel accessLevel)
     {
-        // Arrange — same mock schema (CustomerId int, Email varchar), but the resolver now flags
-        // Email as both anonymized AND searchable-token (reversible), not just masked.
         var options = new SqlToAiOptions().WithNamedServers(TestTargets.ServerAlias);
         switch (accessLevel)
         {
@@ -135,10 +129,8 @@ public sealed class SchemaServiceAnonymizationTests
 
         var service = new SchemaService(mockFactory, accessLevelProvider, catalog, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
 
-        // Act
         var result = await service.GetSchemaAsync(TestConstants.QualifiedDatabaseName, "dbo.Customers", TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.IsSuccess);
         if (accessLevel.RequiresAnonymization())
         {

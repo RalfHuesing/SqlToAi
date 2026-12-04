@@ -6,16 +6,8 @@ using SqlToAi.Domain;
 
 namespace SqlToAi.Configuration;
 
-/// <summary>
-/// Resolves configuration options by expanding environment variables and loading SQL file contents.
-/// </summary>
 public static class ConfigurationResolver
 {
-    /// <summary>
-    /// Processes the given <see cref="SqlToAiOptions"/> by expanding environment variables
-    /// in string settings and loading SQL query content from files.
-    /// </summary>
-    /// <param name="options">The options to process.</param>
     public static void Resolve(SqlToAiOptions? options)
     {
         if (options is null) return;
@@ -33,10 +25,7 @@ public static class ConfigurationResolver
             return;
         }
 
-        // 1. Expand environment variables
         ExpandEnvironmentVariables(options);
-
-        // 2. Resolve SQL file paths
         ResolveSqlFiles(options, root);
         options.Logging.Directory = ResolvePath(options.Logging.Directory, root);
         options.ResolvedRootDirectory = root;
