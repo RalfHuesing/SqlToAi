@@ -11,7 +11,8 @@ public sealed record PerformanceMetrics(
     [property: JsonPropertyName("min_elapsed_ms")]   long? MinElapsedMs    = null,
     [property: JsonPropertyName("max_elapsed_ms")]   long? MaxElapsedMs    = null,
     [property: JsonPropertyName("min_cpu_ms")]       long? MinCpuMs        = null,
-    [property: JsonPropertyName("max_cpu_ms")]       long? MaxCpuMs        = null);
+    [property: JsonPropertyName("max_cpu_ms")]       long? MaxCpuMs        = null,
+    [property: JsonPropertyName("client_elapsed_ms")] double? ClientElapsedMs = null);
 
 public sealed record PerformancePlanWarning(
     [property: JsonPropertyName("type")] string Type,

@@ -253,6 +253,21 @@ public sealed class PerformanceMeasurementServiceTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task MeasurePerformanceAsync_ReportsClientElapsedTimeIndependentOfServerMessages(int executionRuns)
+    {
+        var result = await BuildService(factory: new MockQueryConnectionFactory()).MeasurePerformanceAsync(
+            new QueryPerformanceArgs(TestConstants.QualifiedDatabaseName, "SELECT 1", WarmupRuns: 0, ExecutionRuns: executionRuns),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(0L, result.Value.Metrics.ElapsedTimeMs);
+        Assert.NotNull(result.Value.Metrics.ClientElapsedMs);
+        Assert.True(result.Value.Metrics.ClientElapsedMs >= 0);
+    }
+
+    [Theory]
     [InlineData(17, 0)]
     [InlineData(0, 0)]
     [InlineData(17, 1)]

@@ -19,7 +19,8 @@ internal static partial class PerformanceMetricsCalculator
     [GeneratedRegex(@"(?<!LOB[\s\-])logische Lesevorgänge:?\s*(\d+),\s*physische Lesevorgänge:?\s*(\d+),\s*(?:Lesevorgänge Auslagerungsserver:?\s*\d+,\s*)?Read-?Ahead-Lesevorgänge:?\s*(\d+)", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: SecurityConstants.DefaultRegexTimeoutMs)]
     private static partial Regex GermanIoReadsRegex();
 
-    public static PerformanceMetrics Compute(IReadOnlyList<IReadOnlyList<string>> perRunMessages, int execRuns)
+    public static PerformanceMetrics Compute(
+        IReadOnlyList<IReadOnlyList<string>> perRunMessages, int execRuns, IReadOnlyList<double>? clientElapsedMsPerRun = null)
     {
         long totalCpu = 0, totalElapsed = 0, totalLogical = 0, totalPhysical = 0, totalReadAhead = 0;
         long minCpu = long.MaxValue, maxCpu = long.MinValue;
@@ -55,7 +56,10 @@ internal static partial class PerformanceMetricsCalculator
             MinElapsedMs:   OrNullIfSingleRun(multiRun, minElapsed, long.MaxValue),
             MaxElapsedMs:   OrNullIfSingleRun(multiRun, maxElapsed, long.MinValue),
             MinCpuMs:       OrNullIfSingleRun(multiRun, minCpu,     long.MaxValue),
-            MaxCpuMs:       OrNullIfSingleRun(multiRun, maxCpu,     long.MinValue));
+            MaxCpuMs:       OrNullIfSingleRun(multiRun, maxCpu,     long.MinValue),
+            ClientElapsedMs: clientElapsedMsPerRun is { Count: > 0 }
+                ? Math.Round(clientElapsedMsPerRun.Average(), 3, MidpointRounding.AwayFromZero)
+                : null);
     }
 
     private static long? OrNullIfSingleRun(bool multiRun, long value, long sentinel) =>

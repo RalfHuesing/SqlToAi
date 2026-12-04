@@ -32,6 +32,27 @@ public sealed class PerformanceMetricsCalculatorTests
     }
 
     [Fact]
+    public void Compute_ClientElapsed_IsAveragedWithFractionalMillisecondsWhileServerTimeStaysZero()
+    {
+        var perRun = new List<IReadOnlyList<string>> { MakeRunMessages(cpuMs: 0, elapsedMs: 0), MakeRunMessages(cpuMs: 0, elapsedMs: 0) };
+
+        var result = PerformanceMetricsCalculator.Compute(perRun, execRuns: 2, clientElapsedMsPerRun: [0.25, 0.5]);
+
+        Assert.Equal(0L, result.CpuTimeMs);
+        Assert.Equal(0L, result.ElapsedTimeMs);
+        Assert.Equal(0.375, result.ClientElapsedMs);
+    }
+
+    [Fact]
+    public void Compute_WithoutClientTimings_LeavesClientElapsedNull()
+    {
+        var perRun = new List<IReadOnlyList<string>> { MakeRunMessages(cpuMs: 1, elapsedMs: 2) };
+
+        Assert.Null(PerformanceMetricsCalculator.Compute(perRun, execRuns: 1).ClientElapsedMs);
+        Assert.Null(PerformanceMetricsCalculator.Compute(perRun, execRuns: 1, clientElapsedMsPerRun: []).ClientElapsedMs);
+    }
+
+    [Fact]
     public void Compute_ThreeRuns_ReturnsCorrectAvgMinMax()
     {
         var perRun = new List<IReadOnlyList<string>>

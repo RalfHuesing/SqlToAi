@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Xml.Linq;
@@ -154,11 +155,11 @@ public sealed class PerformanceMeasurementService : IPerformanceMeasurementServi
 
         messages.Clear();
         int execRuns = Math.Clamp(args.ExecutionRuns, 1, 10);
-        var (xmlPlanText, perRunMessages) = await ExecuteMeasuredRunsAsync(runContext, execRuns, ct);
+        var (xmlPlanText, perRunMessages, clientElapsedMsPerRun) = await ExecuteMeasuredRunsAsync(runContext, execRuns, ct);
         hasShowplanPermission = runContext.HasPermission;
         showplanNote = runContext.Note;
 
-        var (metrics, warnings) = ProcessCapturedOutput(perRunMessages, xmlPlanText, execRuns, hasShowplanPermission);
+        var (metrics, warnings) = ProcessCapturedOutput(perRunMessages, clientElapsedMsPerRun, xmlPlanText, execRuns, hasShowplanPermission);
 
         return new PerformanceMeasurementResult(
             Database: target.QualifiedName,
@@ -202,19 +203,22 @@ public sealed class PerformanceMeasurementService : IPerformanceMeasurementServi
         }
     }
 
-    private async Task<(string? XmlPlanText, IReadOnlyList<IReadOnlyList<string>> PerRunMessages)> ExecuteMeasuredRunsAsync(
+    private async Task<(string? XmlPlanText, IReadOnlyList<IReadOnlyList<string>> PerRunMessages, IReadOnlyList<double> ClientElapsedMsPerRun)> ExecuteMeasuredRunsAsync(
         MeasurementContext context,
         int execRuns,
         CancellationToken ct)
     {
         string? xmlPlanText = null;
         var perRunMessages = new List<IReadOnlyList<string>>(execRuns);
+        var clientElapsedMsPerRun = new List<double>(execRuns);
         for (int i = 0; i < execRuns; i++)
         {
             context.Messages.Clear();
             try
             {
+                long started = Stopwatch.GetTimestamp();
                 string? plan = await RunQueryOnceAsync(context.Connection, context.Transaction, context.Args, ct);
+                clientElapsedMsPerRun.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
                 if (plan != null)
                 {
                     xmlPlanText = plan;
@@ -230,7 +234,7 @@ public sealed class PerformanceMeasurementService : IPerformanceMeasurementServi
                 i--;
             }
         }
-        return (xmlPlanText, perRunMessages);
+        return (xmlPlanText, perRunMessages, clientElapsedMsPerRun);
     }
 
     internal static bool IsPermissionError(SqlException ex, int errorNumber, string keyword) =>
@@ -262,9 +266,9 @@ public sealed class PerformanceMeasurementService : IPerformanceMeasurementServi
     }
 
     private static (PerformanceMetrics Metrics, IReadOnlyList<PerformancePlanWarning> Warnings) ProcessCapturedOutput(
-        IReadOnlyList<IReadOnlyList<string>> perRunMessages, string? xmlPlanText, int execRuns, bool hasShowplanPermission)
+        IReadOnlyList<IReadOnlyList<string>> perRunMessages, IReadOnlyList<double> clientElapsedMsPerRun, string? xmlPlanText, int execRuns, bool hasShowplanPermission)
     {
-        var metrics = PerformanceMetricsCalculator.Compute(perRunMessages, execRuns);
+        var metrics = PerformanceMetricsCalculator.Compute(perRunMessages, execRuns, clientElapsedMsPerRun);
         var warnings = hasShowplanPermission && !string.IsNullOrWhiteSpace(xmlPlanText)
             ? ParseExecutionPlanXml(xmlPlanText)
             : Array.Empty<PerformancePlanWarning>();
