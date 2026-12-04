@@ -37,7 +37,8 @@ public sealed class SqlToAiOptionsTests
         Assert.Null(options.Logins.Get(AccessLevel.None));
         Assert.Equal(60, options.Discovery.CacheTtlSeconds);
         Assert.False(new MetadataProviderOptions().Enabled);
-        Assert.Equal(["master", "model", "msdb", "tempdb"], new NamedServerOptions().EffectiveExcludedDatabases);
+        Assert.True(new NamedServerOptions().ExcludeSystemDatabases);
+        Assert.Empty(new NamedServerOptions().ExcludedDatabases);
         Assert.True(options.Anonymizer.Enabled);
         Assert.Equal("ScramblePattern", options.Anonymizer.DefaultMode);
         Assert.Equal(10_485_760L, options.QueryExecution.MaxScriptFileSizeBytes);
@@ -87,7 +88,8 @@ public sealed class SqlToAiOptionsTests
         Assert.True(templateOptions.Servers.ContainsKey("primary"));
         var primary = templateOptions.Servers["primary"];
         Assert.Equal(string.Empty, primary.Server);
-        Assert.Equal(NamedServerOptions.DefaultExcludedDatabases, primary.EffectiveExcludedDatabases);
+        Assert.True(primary.ExcludeSystemDatabases);
+        Assert.Empty(primary.ExcludedDatabases);
         foreach (AccessLevel level in LevelLogins.Levels)
         {
             Assert.False(primary.Logins.Get(level)!.IsConfigured, $"The template must not configure a {level} login override.");
@@ -206,7 +208,8 @@ public sealed class SqlToAiOptionsTests
         Assert.True(server.TrustServerCertificate);
         Assert.False(server.MetadataProvider.TrustServerCertificate);
         Assert.True(server.AnonymizationRules.TrustServerCertificate);
-        Assert.Equal(["Archive*"], server.EffectiveExcludedDatabases);
+        Assert.Equal(["Archive*"], server.ExcludedDatabases);
+        Assert.True(server.ExcludeSystemDatabases);
         Assert.Equal(100, options.Discovery.CacheTtlSeconds);
 
         Assert.Null(LevelLogins.Resolve(options, "my-server", server, AccessLevel.ReadOnly));

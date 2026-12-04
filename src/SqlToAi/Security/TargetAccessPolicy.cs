@@ -5,9 +5,11 @@ namespace SqlToAi.Security;
 
 internal static class TargetAccessPolicy
 {
+    // SQL Server grants the system databases to every login through the guest user, so the logins' permissions cannot hide them.
     // An exclusion pattern that cannot be evaluated in time counts as a match, so the database stays hidden.
     internal static bool IsExcluded(NamedServerOptions server, string databaseName) =>
-        server.EffectiveExcludedDatabases.Any(pattern => GlobMatcher.IsMatch(databaseName, pattern, matchOnTimeout: true));
+        server.ExcludeSystemDatabases && NamedServerOptions.SystemDatabases.Contains(databaseName, StringComparer.OrdinalIgnoreCase)
+        || server.ExcludedDatabases.Any(pattern => GlobMatcher.IsMatch(databaseName, pattern, matchOnTimeout: true));
 
     internal static AccessLevel Combine(IReadOnlyCollection<AccessLevel> levels)
     {

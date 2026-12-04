@@ -8,8 +8,6 @@ internal sealed class UserConfiguration : IDisposable
 {
     private static readonly string[] ObsoleteSectionNames = ["SqlServer", "MetadataProvider", "AnonymizationRules"];
 
-    private static readonly string[] RemovedServerKeys = ["UserId", "Password", "IntegratedSecurity"];
-
     private enum SettingsSource { Base, Environment }
 
     private enum PathIssueKind { RemovedKey, UnknownLevel }
@@ -63,14 +61,14 @@ internal sealed class UserConfiguration : IDisposable
             CheckObsoleteEnvironmentVariables(expectedPath);
 
             // Open before constructing providers: even a nonexistent root must fail without creation.
-            byte[] baseBytes = File.ReadAllBytes(expectedPath);
+            byte[] baseBytes = Utf8Bom.Strip(File.ReadAllBytes(expectedPath));
             InspectJsonSource(baseBytes, expectedPath, expectedPath, SettingsSource.Base);
 
             string envName = Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") ?? "Production";
             string envFile = Path.Combine(root, $"appsettings.{envName}.json");
             if (File.Exists(envFile))
             {
-                byte[] envBytes = File.ReadAllBytes(envFile);
+                byte[] envBytes = Utf8Bom.Strip(File.ReadAllBytes(envFile));
                 InspectJsonSource(envBytes, envFile, expectedPath, SettingsSource.Environment);
             }
 
@@ -138,6 +136,12 @@ internal sealed class UserConfiguration : IDisposable
                 {
                     throw new ConfigurationStartupException($"{DescribeIssue(issue, "environment setting")} Settings file: '{settingsPath}'. {ManualFix}");
                 }
+
+                // An environment variable is always a scalar, so it can only set fields below a level entry.
+                if (IsLoginObjectPath(normalizedPath))
+                {
+                    throw new ConfigurationStartupException($"{DescribeNonObject(normalizedPath, "a scalar value", "in an environment setting")} Settings file: '{settingsPath}'. {ManualFix}");
+                }
             }
         }
     }
@@ -151,11 +155,11 @@ internal sealed class UserConfiguration : IDisposable
         if (!segments[0].Equals("SqlToAi", StringComparison.OrdinalIgnoreCase) || segments.Length < 2) return null;
 
         bool servers = segments[1].Equals("Servers", StringComparison.OrdinalIgnoreCase);
-        if (segments[1].Equals("Databases", StringComparison.OrdinalIgnoreCase))
-            return new PathIssue(PathIssueKind.RemovedKey, "SqlToAi:Databases");
+        if (segments[1].Equals(RemovedSettings.DatabasesSection, StringComparison.OrdinalIgnoreCase))
+            return new PathIssue(PathIssueKind.RemovedKey, $"SqlToAi:{RemovedSettings.DatabasesSection}");
         if (servers && segments.Length >= 4)
         {
-            string? removed = RemovedServerKeys.FirstOrDefault(key => key.Equals(segments[3], StringComparison.OrdinalIgnoreCase));
+            string? removed = RemovedSettings.FindServerKey(segments[3]);
             if (removed is not null) return new PathIssue(PathIssueKind.RemovedKey, $"SqlToAi:Servers:<alias>:{removed}");
         }
 
@@ -168,6 +172,23 @@ internal sealed class UserConfiguration : IDisposable
 
     private static bool IsLevelName(string name) =>
         LevelLogins.Levels.Any(level => level.ToString().Equals(name, StringComparison.OrdinalIgnoreCase));
+
+    // The binder silently ignores a scalar, null or array in place of a login object, which would leave the level unconfigured.
+    private static bool IsLoginObjectPath(string? path)
+    {
+        if (path is null) return false;
+        string[] segments = path.Split(':');
+        if (segments.Length < 2 || !segments[0].Equals("SqlToAi", StringComparison.OrdinalIgnoreCase)) return false;
+
+        int loginsIndex = segments[1].Equals("Logins", StringComparison.OrdinalIgnoreCase) ? 1
+            : segments.Length >= 4 && segments[1].Equals("Servers", StringComparison.OrdinalIgnoreCase) && segments[3].Equals("Logins", StringComparison.OrdinalIgnoreCase) ? 3
+            : -1;
+        return loginsIndex >= 0 && segments.Length <= loginsIndex + 2;
+    }
+
+    private static string DescribeNonObject(string path, string found, string location) =>
+        $"Login setting '{path}' {location} must be an object but is {found}. Configure one object per access level ({string.Join(", ", LevelLogins.Levels)}) " +
+        "with the fields Enabled, UserId, Password, IntegratedSecurity and AllowServerAdmin.";
 
     private static string DescribeIssue(PathIssue issue, string subject) => issue.Kind == PathIssueKind.RemovedKey
         ? $"Removed configuration {subject} '{issue.Display}' detected. Per-server credentials and the 'Databases' grant lists were replaced by per-level SQL logins ('SqlToAi:Logins:<Level>', 'SqlToAi:Servers:<alias>:Logins:<Level>')."
@@ -198,6 +219,17 @@ internal sealed class UserConfiguration : IDisposable
         if (ClassifyPath(path) is { } issue && (issue.Kind == PathIssueKind.UnknownLevel || source == SettingsSource.Environment || flattened))
         {
             throw new ConfigurationStartupException($"{DescribeIssue(issue, "section")} Found in '{filePath}'. Settings file: '{settingsPath}'. {ManualFix}");
+        }
+
+        if (element.ValueKind != JsonValueKind.Object && IsLoginObjectPath(path))
+        {
+            string found = element.ValueKind switch
+            {
+                JsonValueKind.Array => "an array",
+                JsonValueKind.Null => "null",
+                _ => "a scalar value"
+            };
+            throw new ConfigurationStartupException($"{DescribeNonObject(path!, found, $"in '{filePath}'")} Settings file: '{settingsPath}'. {ManualFix}");
         }
 
         if (element.ValueKind == JsonValueKind.Object)

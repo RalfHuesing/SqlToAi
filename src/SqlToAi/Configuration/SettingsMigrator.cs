@@ -13,6 +13,7 @@ internal sealed record SettingsMigration(
     byte[] Bytes,
     IReadOnlyList<string> RemovedKeys,
     IReadOnlyList<RemovedGrant> RemovedGrants,
+    IReadOnlyList<string> ConvertedKeys,
     int AddedOptionCount);
 
 internal sealed record SettingsMigrationReport(string SettingsPath, string BackupPath, SettingsMigration Migration)
@@ -23,8 +24,12 @@ internal sealed record SettingsMigrationReport(string SettingsPath, string Backu
         var text = new StringBuilder();
         text.AppendLine(CultureInfo.InvariantCulture, $"Settings migrated: '{SettingsPath}'.");
         text.AppendLine(CultureInfo.InvariantCulture, $"Backup of the previous file (comments are kept only there): '{BackupPath}'.");
+        text.AppendLine("The backup contains the previous credentials in plain text; delete it once the level logins are configured.");
         if (Migration.RemovedKeys.Count > 0)
             text.AppendLine(CultureInfo.InvariantCulture, $"Removed settings: {string.Join(", ", Migration.RemovedKeys)}.");
+        if (Migration.ConvertedKeys.Count > 0)
+            text.AppendLine(CultureInfo.InvariantCulture,
+                $"Reset to an empty list because 'ExcludeSystemDatabases' now excludes master, model, msdb and tempdb: {string.Join(", ", Migration.ConvertedKeys)}.");
         if (Migration.RemovedGrants.Count > 0)
         {
             string grants = string.Join("; ", Migration.RemovedGrants
@@ -46,7 +51,6 @@ internal static class SettingsMigrator
 {
     private const string TemplateResourceName = "SqlToAi.appsettings.json";
     private const string SectionName = "SqlToAi";
-    private static readonly string[] RemovedServerKeys = ["UserId", "Password", "IntegratedSecurity", "_CredentialsHint"];
     private static readonly string[] GrantLevels = ["ReadWrite", "ReadWriteAnonymized", "ReadOnly", "ReadOnlyAnonymized", "SchemaOnly"];
     private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(15);
     private const int ReplaceAttempts = 5;
@@ -76,8 +80,7 @@ internal static class SettingsMigrator
 
     private static SettingsMigration? PlanCore(ReadOnlySpan<byte> json, string settingsPath)
     {
-        if (JsonNode.Parse(json, NodeOptions, DocumentOptions) is not JsonObject root) return null;
-        RejectFlattenedKeys(root, settingsPath);
+        if (JsonNode.Parse(Utf8Bom.Strip(json), NodeOptions, DocumentOptions) is not JsonObject root) return null;
 
         JsonObject? section;
         if (root.TryGetPropertyValue(SectionName, out JsonNode? existingSection))
@@ -93,6 +96,7 @@ internal static class SettingsMigrator
 
         var removedKeys = new List<string>();
         var removedGrants = new List<RemovedGrant>();
+        var convertedKeys = new List<string>();
         int added = 0;
         var schema = (JsonObject)TemplateRoot.Value[SectionName]!;
 
@@ -103,20 +107,46 @@ internal static class SettingsMigrator
             foreach ((string alias, JsonNode? value) in servers.ToArray())
             {
                 if (value is not JsonObject server) continue;
-                foreach (string key in RemovedServerKeys)
+                foreach (string key in RemovedSettings.ServerKeys)
                 {
                     if (server.Remove(key)) removedKeys.Add($"{SectionName}:Servers:{alias}:{key}");
                 }
+                ResetPreviousSystemDatabaseList(server, alias, convertedKeys);
                 AddMissing(server, serverSchema, skip: null, ref added);
             }
         }
 
         AddMissing(section, schema, skip: "Servers", ref added);
-        if (removedKeys.Count == 0 && added == 0) return null;
-        return new SettingsMigration(Encoding.UTF8.GetBytes(root.ToJsonString(WriteOptions)), removedKeys, removedGrants, added);
+        if (removedKeys.Count == 0 && convertedKeys.Count == 0 && added == 0) return null;
+
+        // The migration appends keys, which a flattened ':' key of the same path would be merged with unpredictably.
+        RejectFlattenedKeys(root, settingsPath);
+        return new SettingsMigration(Encoding.UTF8.GetBytes(root.ToJsonString(WriteOptions)), removedKeys, removedGrants, convertedKeys, added);
     }
 
-    internal static SettingsMigrationReport? Persist(string settingsPath)
+    // Files written by the previous migration list the four system databases explicitly. Arrays merge by index
+    // across configuration sources, so the list is reset and ExcludeSystemDatabases takes over.
+    private static void ResetPreviousSystemDatabaseList(JsonObject server, string alias, List<string> convertedKeys)
+    {
+        if (server.ContainsKey(nameof(NamedServerOptions.ExcludeSystemDatabases))
+            || server[nameof(NamedServerOptions.ExcludedDatabases)] is not JsonArray list
+            || list.Count != NamedServerOptions.SystemDatabases.Count)
+        {
+            return;
+        }
+
+        string?[] names = [.. list.Select(item => item is JsonValue value && value.TryGetValue(out string? text) ? text : null)];
+        bool previousDefault = names.All(name => name is not null)
+            && names.Distinct(StringComparer.OrdinalIgnoreCase).Count() == names.Length
+            && NamedServerOptions.SystemDatabases.All(system => names.Contains(system, StringComparer.OrdinalIgnoreCase));
+        if (!previousDefault) return;
+
+        list.Clear();
+        convertedKeys.Add($"{SectionName}:Servers:{alias}:{nameof(NamedServerOptions.ExcludedDatabases)}");
+    }
+
+    // writeBackup is a seam for tests that need a failing backup write.
+    internal static SettingsMigrationReport? Persist(string settingsPath, Action<Stream, byte[]>? writeBackup = null)
     {
         string fullPath = Path.GetFullPath(settingsPath);
         string lockName = @"Local\SqlToAi.SettingsMigration." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fullPath.ToUpperInvariant())));
@@ -143,7 +173,7 @@ internal static class SettingsMigrator
             string tempPath = $"{fullPath}.tmp-{Guid.NewGuid():N}";
             try
             {
-                backupPath = WriteBackup(fullPath, current);
+                backupPath = WriteBackup(fullPath, current, writeBackup ?? ((stream, content) => stream.Write(content)));
                 File.WriteAllBytes(tempPath, migration.Bytes);
                 ReplaceWithRetry(tempPath, fullPath);
                 return new SettingsMigrationReport(fullPath, backupPath, migration);
@@ -165,20 +195,32 @@ internal static class SettingsMigrator
         new($"Settings migration could not write '{settingsPath}' ({inner?.GetType().Name ?? "Timeout"}). {detail}. " +
             "Check the file permissions or migrate the file manually using the supplied appsettings.json template, then restart.", inner);
 
-    private static string WriteBackup(string settingsPath, byte[] content)
+    private static string WriteBackup(string settingsPath, byte[] content, Action<Stream, byte[]> write)
     {
         string baseName = $"{settingsPath}.bak-{DateTime.Now.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}";
         for (int suffix = 0; ; suffix++)
         {
             string path = suffix == 0 ? baseName : $"{baseName}-{suffix}";
+            FileStream stream;
             try
             {
-                using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                stream.Write(content);
-                return path;
+                stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             }
             catch (IOException) when (File.Exists(path) && suffix < 100)
             {
+                continue;
+            }
+
+            try
+            {
+                using (stream) write(stream, content);
+                return path;
+            }
+            catch
+            {
+                // A truncated backup would look like a valid copy of the credentials-bearing file.
+                TryDelete(path);
+                throw;
             }
         }
     }
@@ -214,7 +256,7 @@ internal static class SettingsMigrator
 
     private static void RemoveDatabases(JsonObject section, List<string> removedKeys, List<RemovedGrant> removedGrants)
     {
-        if (!section.TryGetPropertyValue("Databases", out JsonNode? databases)) return;
+        if (!section.TryGetPropertyValue(RemovedSettings.DatabasesSection, out JsonNode? databases)) return;
         if (databases is JsonObject grants)
         {
             foreach (string level in GrantLevels)
@@ -228,8 +270,8 @@ internal static class SettingsMigrator
             }
         }
 
-        section.Remove("Databases");
-        removedKeys.Add($"{SectionName}:Databases");
+        section.Remove(RemovedSettings.DatabasesSection);
+        removedKeys.Add($"{SectionName}:{RemovedSettings.DatabasesSection}");
     }
 
     // Existing values, unknown keys and key order stay; only absent keys are appended.

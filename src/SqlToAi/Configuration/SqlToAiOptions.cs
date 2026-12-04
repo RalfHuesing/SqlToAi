@@ -26,12 +26,13 @@ public sealed class NamedServerOptions
     public string Server { get; set; } = string.Empty;
     public bool TrustServerCertificate { get; set; }
 
-    public static readonly IReadOnlyList<string> DefaultExcludedDatabases = ["master", "model", "msdb", "tempdb"];
+    internal static readonly IReadOnlyList<string> SystemDatabases = ["master", "model", "msdb", "tempdb"];
 
-    // Stays null until configured: the configuration binder appends to a pre-filled list instead of replacing it.
-    public List<string>? ExcludedDatabases { get; set; }
+    // A separate switch instead of a pre-filled list: configuration arrays merge by index across sources,
+    // so an override such as ["a"] would otherwise replace only the first system database.
+    public bool ExcludeSystemDatabases { get; set; } = true;
 
-    public IReadOnlyList<string> EffectiveExcludedDatabases => ExcludedDatabases is { Count: > 0 } configured ? configured : DefaultExcludedDatabases;
+    public List<string> ExcludedDatabases { get; set; } = [];
 
     public int ConnectTimeoutSeconds { get; set; } = 30;
 

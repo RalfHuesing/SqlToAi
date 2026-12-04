@@ -81,11 +81,21 @@ public sealed class TargetAccessPolicyTests
     }
 
     [Fact]
-    public void IsExcluded_ShouldReplaceTheDefaults_WhenAListIsConfigured()
+    public void IsExcluded_ShouldKeepTheSystemDatabasesExcluded_WhenAdditionalPatternsAreConfigured()
     {
         var server = new NamedServerOptions { ExcludedDatabases = ["Private*"] };
 
         Assert.True(TargetAccessPolicy.IsExcluded(server, "PrivateData"));
+        Assert.True(TargetAccessPolicy.IsExcluded(server, "master"));
+    }
+
+    [Fact]
+    public void IsExcluded_ShouldExposeTheSystemDatabases_OnlyWhenTheSwitchIsOff()
+    {
+        var server = new NamedServerOptions { ExcludeSystemDatabases = false, ExcludedDatabases = ["Private*"] };
+
+        Assert.True(TargetAccessPolicy.IsExcluded(server, "PrivateData"));
         Assert.False(TargetAccessPolicy.IsExcluded(server, "master"));
+        Assert.False(TargetAccessPolicy.IsExcluded(server, "tempdb"));
     }
 }

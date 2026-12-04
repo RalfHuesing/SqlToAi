@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
 using SqlToAi.Configuration;
 using SqlToAi.Domain;
+using SqlToAi.Security;
 using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Configuration;
@@ -76,13 +77,56 @@ public sealed class SettingsTemplateTests
     }
 
     [Fact]
-    public void ExplicitDefaultExcludedDatabases_BehaveLikeAbsentList()
+    public void ShippedTemplate_ExcludesSystemDatabasesWithoutAdditionalPatterns()
     {
-        SqlToAiOptions explicitList = BindJson("""{"SqlToAi":{"Servers":{"a":{"Server":"x","ExcludedDatabases":["master","model","msdb","tempdb"]}}}}""");
-        SqlToAiOptions absent = BindJson("""{"SqlToAi":{"Servers":{"a":{"Server":"x"}}}}""");
+        NamedServerOptions server = BindTemplate().Servers["primary"];
 
-        Assert.Equal(absent.Servers["a"].EffectiveExcludedDatabases, explicitList.Servers["a"].EffectiveExcludedDatabases);
-        Assert.Equal(NamedServerOptions.DefaultExcludedDatabases, explicitList.Servers["a"].EffectiveExcludedDatabases);
+        Assert.True(server.ExcludeSystemDatabases);
+        Assert.Empty(server.ExcludedDatabases);
+        Assert.All(new[] { "master", "model", "msdb", "tempdb", "MASTER" }, name => Assert.True(TargetAccessPolicy.IsExcluded(server, name)));
+        Assert.False(TargetAccessPolicy.IsExcluded(server, "AppDb"));
+    }
+
+    [Theory]
+    [InlineData("""{"SqlToAi":{"Servers":{"primary":{"ExcludedDatabases":["a"]}}}}""")]
+    [InlineData("""{"SqlToAi":{"Servers":{"primary":{"ExcludedDatabases":[]}}}}""")]
+    [InlineData("""{"SqlToAi":{"Servers":{"primary":{"ExcludedDatabases":["a","b","c","d","e"]}}}}""")]
+    public void ExcludedDatabasesOverrideInALaterSource_KeepsTheSystemDatabasesExcluded(string overrideJson)
+    {
+        using var baseStream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(SettingsMigrator.Template.ToJsonString()));
+        using var overrideStream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(overrideJson));
+        IConfigurationRoot configuration = new ConfigurationBuilder().AddJsonStream(baseStream).AddJsonStream(overrideStream).Build();
+
+        NamedServerOptions server = configuration.GetSection("SqlToAi").Get<SqlToAiOptions>()!.Servers["primary"];
+
+        Assert.True(server.ExcludeSystemDatabases);
+        Assert.All(NamedServerOptions.SystemDatabases, name => Assert.True(TargetAccessPolicy.IsExcluded(server, name)));
+        Assert.Equal(overrideJson.Contains("\"a\"", StringComparison.Ordinal), TargetAccessPolicy.IsExcluded(server, "a"));
+    }
+
+    [Fact]
+    public void ExcludedDatabasesOverrideInAnEnvironmentVariable_KeepsTheSystemDatabasesExcluded()
+    {
+        using var baseStream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(SettingsMigrator.Template.ToJsonString()));
+        IConfigurationRoot configuration = new ConfigurationBuilder()
+            .AddJsonStream(baseStream)
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["SqlToAi:Servers:primary:ExcludedDatabases:0"] = "a" })
+            .Build();
+
+        NamedServerOptions server = configuration.GetSection("SqlToAi").Get<SqlToAiOptions>()!.Servers["primary"];
+
+        Assert.Equal(["a"], server.ExcludedDatabases);
+        Assert.True(TargetAccessPolicy.IsExcluded(server, "master"));
+        Assert.True(TargetAccessPolicy.IsExcluded(server, "a"));
+    }
+
+    [Fact]
+    public void ExcludeSystemDatabasesFalse_ExposesOnlyThePatternsThatAreConfigured()
+    {
+        var server = new NamedServerOptions { ExcludeSystemDatabases = false, ExcludedDatabases = ["tempdb"] };
+
+        Assert.False(TargetAccessPolicy.IsExcluded(server, "master"));
+        Assert.True(TargetAccessPolicy.IsExcluded(server, "tempdb"));
     }
 
     private static SqlToAiOptions BindTemplate() => BindJson(SettingsMigrator.Template.ToJsonString());
@@ -171,11 +215,9 @@ public sealed class SettingsTemplateTests
             {
                 Compare(actualValue!, expectedValue!, propertyPath, differences);
             }
-            else if (actual is NamedServerOptions server && property.Name == nameof(NamedServerOptions.ExcludedDatabases))
+            else if (actualValue is List<string> list)
             {
-                // Absent and empty both mean the defaults; compare what is effective.
-                if (!server.EffectiveExcludedDatabases.SequenceEqual(((NamedServerOptions)expected).EffectiveExcludedDatabases))
-                    differences.Add(propertyPath);
+                if (!list.SequenceEqual((List<string>)expectedValue!)) differences.Add(propertyPath);
             }
             else if (!Equals(Normalize(actualValue), Normalize(expectedValue)))
             {

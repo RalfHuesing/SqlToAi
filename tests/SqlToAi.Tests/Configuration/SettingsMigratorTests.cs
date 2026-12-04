@@ -67,8 +67,9 @@ public sealed class SettingsMigratorTests
         Assert.Equal(1000, (int?)section["QueryExecution"]!["MaxRowLimit"]);
         Assert.Equal(3, ((JsonArray)root["Unknown"]!).Count);
         Assert.Equal(["Server", "ExcludedDatabases", "Custom"], primary.Select(pair => pair.Key).Take(3));
-        Assert.NotNull(other["ExcludedDatabases"]);
-        Assert.Equal(["master", "model", "msdb", "tempdb"], other["ExcludedDatabases"]!.AsArray().Select(item => (string?)item));
+        Assert.Empty(other["ExcludedDatabases"]!.AsArray());
+        Assert.True((bool?)other["ExcludeSystemDatabases"]);
+        Assert.True((bool?)primary["ExcludeSystemDatabases"]);
     }
 
     [Fact]
@@ -99,7 +100,8 @@ public sealed class SettingsMigratorTests
             Assert.False(bound.Servers["primary"].Logins.Get(level)!.IsConfigured);
             Assert.Null(LevelLogins.Resolve(bound, "primary", bound.Servers["primary"], level));
         });
-        Assert.Equal(NamedServerOptions.DefaultExcludedDatabases, bound.Servers["other"].EffectiveExcludedDatabases);
+        Assert.Empty(bound.Servers["other"].ExcludedDatabases);
+        Assert.True(bound.Servers["other"].ExcludeSystemDatabases);
     }
 
     [Fact]
@@ -126,6 +128,90 @@ public sealed class SettingsMigratorTests
     }
 
     [Fact]
+    public void Report_WarnsThatTheBackupContainsThePreviousCredentials()
+    {
+        string report = new SettingsMigrationReport(Path, Path + ".bak-20260101000000", PlanOld()).Format();
+
+        Assert.Contains("The backup contains the previous credentials in plain text; delete it once the level logins are configured.", report, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""["master","model","msdb","tempdb"]""")]
+    [InlineData("""["tempdb","MASTER","Model","msdb"]""")]
+    public void PreviousSystemDatabaseList_IsResetToAnEmptyListAndReported(string list)
+    {
+        string json = """{"SqlToAi":{"Servers":{"a":{"Server":"x","ExcludedDatabases":$LIST}}}}""".Replace("$LIST", list, StringComparison.Ordinal);
+
+        SettingsMigration migration = SettingsMigrator.Plan(Encoding.UTF8.GetBytes(json), Path)!;
+        var server = (JsonObject)Parse(migration)["SqlToAi"]!["Servers"]!["a"]!;
+
+        Assert.Empty(server["ExcludedDatabases"]!.AsArray());
+        Assert.True((bool?)server["ExcludeSystemDatabases"]);
+        Assert.Equal(["SqlToAi:Servers:a:ExcludedDatabases"], migration.ConvertedKeys);
+        Assert.Contains("ExcludeSystemDatabases", new SettingsMigrationReport(Path, Path + ".bak", migration).Format(), StringComparison.Ordinal);
+        Assert.Null(SettingsMigrator.Plan(migration.Bytes, Path));
+    }
+
+    [Theory]
+    [InlineData("""["master","model","msdb"]""", false)]
+    [InlineData("""["master","model","msdb","tempdb","extra"]""", false)]
+    [InlineData("""["master","master","msdb","model"]""", false)]
+    [InlineData("""["master","model","msdb","other"]""", false)]
+    [InlineData("""["master","model","msdb",null]""", false)]
+    [InlineData("""["master","model","msdb","tempdb"]""", true)]
+    public void SystemDatabaseList_IsKeptWhenItIsNotThePreviousDefaultOrTheSwitchIsAlreadyConfigured(string list, bool switchConfigured)
+    {
+        string switchEntry = switchConfigured ? ",\"ExcludeSystemDatabases\":false" : string.Empty;
+        string json = """{"SqlToAi":{"Servers":{"a":{"Server":"x","ExcludedDatabases":$LIST$SWITCH}}}}"""
+            .Replace("$LIST", list, StringComparison.Ordinal)
+            .Replace("$SWITCH", switchEntry, StringComparison.Ordinal);
+
+        SettingsMigration migration = SettingsMigrator.Plan(Encoding.UTF8.GetBytes(json), Path)!;
+        var server = (JsonObject)Parse(migration)["SqlToAi"]!["Servers"]!["a"]!;
+
+        Assert.Empty(migration.ConvertedKeys);
+        Assert.Equal(JsonNode.Parse(list)!.AsArray().Count, server["ExcludedDatabases"]!.AsArray().Count);
+        Assert.Equal(!switchConfigured, (bool?)server["ExcludeSystemDatabases"]);
+    }
+
+    [Fact]
+    public void FlattenedKeys_AreIgnoredWhenTheFileNeedsNoMigration()
+    {
+        string json = SettingsFiles.Complete(customize: root =>
+        {
+            root["SqlToAi:Custom:Value"] = "x";
+            ((JsonObject)root["SqlToAi"]!)["Custom:Other"] = 5;
+        });
+
+        Assert.Null(SettingsMigrator.Plan(Encoding.UTF8.GetBytes(json), Path));
+    }
+
+    [Theory]
+    [InlineData("""{"SqlToAi:Logging:Directory":"elsewhere"}""")]
+    [InlineData("""{"SqlToAi":{"Servers:primary:Server":"x"}}""")]
+    [InlineData("""{"SqlToAi":{"Servers":{"primary:Password":"credential-marker"}}}""")]
+    public void FlattenedKeys_AreRejectedWhenTheMigrationWouldCollideWithThem(string json)
+    {
+        var exception = Assert.Throws<ConfigurationStartupException>(() => SettingsMigrator.Plan(Encoding.UTF8.GetBytes(json), Path));
+
+        Assert.Contains("path delimiter", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(Path, exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("credential-marker", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LeadingByteOrderMark_IsAcceptedAndNotWrittenBack()
+    {
+        byte[] withBom = [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(OldSettings)];
+
+        SettingsMigration migration = SettingsMigrator.Plan(withBom, Path)!;
+
+        Assert.NotEqual(0xEF, migration.Bytes[0]);
+        Assert.NotNull(JsonNode.Parse(migration.Bytes));
+        Assert.Null(SettingsMigrator.Plan([.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(SettingsFiles.Complete())], Path));
+    }
+
+    [Fact]
     public void MigratedFile_NeedsNoFurtherChange()
     {
         SettingsMigration migration = PlanOld();
@@ -147,7 +233,8 @@ public sealed class SettingsMigratorTests
         SqlToAiOptions bound = Bind(migration);
         SqlToAiOptions minimal = BindJson("""{"SqlToAi":{"Servers":{"x":{"Server":"host"}}}}""");
 
-        Assert.Equal(minimal.Servers["x"].EffectiveExcludedDatabases, bound.Servers["x"].EffectiveExcludedDatabases);
+        Assert.Equal(minimal.Servers["x"].ExcludedDatabases, bound.Servers["x"].ExcludedDatabases);
+        Assert.Equal(minimal.Servers["x"].ExcludeSystemDatabases, bound.Servers["x"].ExcludeSystemDatabases);
         Assert.Equal(minimal.QueryExecution.MaxRowLimit, bound.QueryExecution.MaxRowLimit);
         Assert.Equal(minimal.Discovery.CacheTtlSeconds, bound.Discovery.CacheTtlSeconds);
         Assert.Equal(minimal.Anonymizer.Tokenization.Prefix, bound.Anonymizer.Tokenization.Prefix);
@@ -298,6 +385,40 @@ public sealed class SettingsMigratorTests
         Assert.DoesNotContain("marker", exception.Message, StringComparison.Ordinal);
         Assert.Equal(original, File.ReadAllBytes(file));
         Assert.Equal([file], Directory.GetFiles(temp.DirectoryPath));
+    }
+
+    [Fact]
+    public void Persist_BackupWriteFailure_RemovesThePartialBackupAndLeavesTheFileUntouched()
+    {
+        using var temp = TestTempDirectory.Create();
+        string file = temp.CreateFile("appsettings.json", OldSettings);
+        byte[] original = File.ReadAllBytes(file);
+
+        var exception = Assert.Throws<ConfigurationStartupException>(() => SettingsMigrator.Persist(file, (stream, content) =>
+        {
+            stream.Write(content.AsSpan(0, content.Length / 2));
+            stream.Flush();
+            throw new IOException("Simulated disk full.");
+        }));
+
+        Assert.Contains("could not write", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(original, File.ReadAllBytes(file));
+        Assert.Equal([file], Directory.GetFiles(temp.DirectoryPath));
+    }
+
+    [Fact]
+    public void Persist_FileWithByteOrderMark_KeepsItInTheBackupAndWritesTheMigrationWithoutIt()
+    {
+        using var temp = TestTempDirectory.Create();
+        byte[] original = [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(OldSettings)];
+        string file = temp.CreateBinaryFile("appsettings.json", original);
+
+        SettingsMigrationReport report = SettingsMigrator.Persist(file)!;
+
+        Assert.Equal(original, File.ReadAllBytes(report.BackupPath));
+        byte[] migrated = File.ReadAllBytes(file);
+        Assert.NotEqual(0xEF, migrated[0]);
+        Assert.NotNull(JsonNode.Parse(migrated));
     }
 
     private static SqlToAiOptions Bind(SettingsMigration migration) => BindJson(Encoding.UTF8.GetString(migration.Bytes));

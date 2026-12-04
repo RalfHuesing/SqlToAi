@@ -134,7 +134,7 @@ public sealed class DatabaseTargetResolverTests
         Assert.Equal("sql.example.invalid", options.Servers["Prod"].Server);
         Assert.True(options.Servers["Prod"].Logins.ReadWrite.IntegratedSecurity);
         Assert.Equal(12, options.Servers["Prod"].ConnectTimeoutSeconds);
-        Assert.Equal("master", Assert.Single(options.Servers["Prod"].EffectiveExcludedDatabases));
+        Assert.Equal("master", Assert.Single(options.Servers["Prod"].ExcludedDatabases));
         Assert.True(options.Servers["Prod"].MetadataProvider.Enabled);
         Assert.Equal("security.Rules", options.Servers["Prod"].AnonymizationRules.TableName);
         Assert.False(options.Servers["offline"].MetadataProvider.Enabled);

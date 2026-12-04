@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using SqlToAi.Configuration;
 using SqlToAi.Domain;
 using Xunit;
@@ -52,6 +53,81 @@ public sealed class LevelLoginsTests
         Assert.NotNull(login);
         Assert.Equal("global", login.Login.UserId);
         Assert.Equal("SqlToAi:Logins:ReadOnly", login.SettingsPath);
+    }
+
+    [Fact]
+    public void Resolve_ShouldInheritTheGlobalLoginIncludingItsAllowServerAdmin_WhenTheServerEntryOnlyCarriesAllowServerAdminFalse()
+    {
+        var options = CreateOptions(
+            o =>
+            {
+                o.Logins.ReadOnly.UserId = "global";
+                o.Logins.ReadOnly.Password = "secret";
+                o.Logins.ReadOnly.AllowServerAdmin = true;
+            },
+            server => server.Logins.ReadOnly.AllowServerAdmin = false);
+
+        var login = Resolve(options, AccessLevel.ReadOnly);
+
+        Assert.NotNull(login);
+        Assert.Equal("global", login.Login.UserId);
+        Assert.True(login.Login.AllowServerAdmin);
+        Assert.Equal("SqlToAi:Logins:ReadOnly", login.SettingsPath);
+    }
+
+    [Fact]
+    public void Resolve_ShouldNotLetTheServerEntryGrantServerAdminToTheGlobalLogin_WhenItCarriesOnlyAllowServerAdminTrue()
+    {
+        var options = CreateOptions(
+            o =>
+            {
+                o.Logins.ReadOnly.UserId = "global";
+                o.Logins.ReadOnly.Password = "secret";
+            },
+            server => server.Logins.ReadOnly.AllowServerAdmin = true);
+
+        var login = Resolve(options, AccessLevel.ReadOnly);
+
+        Assert.NotNull(login);
+        Assert.False(login.Login.AllowServerAdmin);
+        Assert.Equal("SqlToAi:Logins:ReadOnly", login.SettingsPath);
+    }
+
+    [Fact]
+    public void Resolve_ShouldUseTheAllowServerAdminOfAConfiguredServerLogin_NotTheGlobalOne()
+    {
+        var options = CreateOptions(
+            o =>
+            {
+                o.Logins.ReadWrite.IntegratedSecurity = true;
+                o.Logins.ReadWrite.AllowServerAdmin = true;
+            },
+            server => server.Logins.ReadWrite.IntegratedSecurity = true);
+
+        var login = Resolve(options, AccessLevel.ReadWrite);
+
+        Assert.NotNull(login);
+        Assert.False(login.Login.AllowServerAdmin);
+        Assert.Equal("SqlToAi:Servers:primary:Logins:ReadWrite", login.SettingsPath);
+    }
+
+    [Fact]
+    public void Resolve_ShouldInheritTheGlobalLogin_ForTheMergedTemplateServerEntries()
+    {
+        const string json = """
+            {"SqlToAi":{
+              "Logins":{"ReadOnly":{"UserId":"global","Password":"secret","AllowServerAdmin":true}},
+              "Servers":{"primary":{"Server":"host","Logins":{"ReadOnly":{"AllowServerAdmin":false}}}}}}
+            """;
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json));
+        var bound = new ConfigurationBuilder().AddJsonStream(stream).Build()
+            .GetSection("SqlToAi").Get<SqlToAiOptions>()!;
+
+        var login = LevelLogins.Resolve(bound, "primary", bound.Servers["primary"], AccessLevel.ReadOnly);
+
+        Assert.NotNull(login);
+        Assert.Equal("global", login.Login.UserId);
+        Assert.True(login.Login.AllowServerAdmin);
     }
 
     [Fact]

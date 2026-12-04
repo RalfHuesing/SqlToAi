@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using SqlToAi.Tests.TestSupport;
 
@@ -20,6 +22,7 @@ public sealed class SettingsMigrationStartupTests
         Assert.Contains("SqlToAi:Databases", first.Error, StringComparison.Ordinal);
         Assert.Contains("ReadOnly: primary/Reports, other/Crm", first.Error, StringComparison.Ordinal);
         Assert.Contains("SqlToAi:Logins", first.Error, StringComparison.Ordinal);
+        Assert.Contains("backup contains the previous credentials", first.Error, StringComparison.Ordinal);
         Assert.DoesNotContain("marker", first.Error, StringComparison.Ordinal);
         string backup = Assert.Single(Directory.GetFiles(root, "appsettings.json.bak-*"));
         Assert.Contains(backup, first.Error, StringComparison.Ordinal);
@@ -217,6 +220,140 @@ public sealed class SettingsMigrationStartupTests
         temp.CreateFile("user-root/appsettings.json", json);
 
         var result = await UserConfigurationTests.RunAsync(temp, temp.GetPath("user-root"), "query-help");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Empty(result.Error);
+    }
+
+    [Fact]
+    public async Task FlattenedKeys_StartNormally_WhenTheFileNeedsNoMigration()
+    {
+        using var temp = TestTempDirectory.Create();
+        string json = SettingsFiles.Complete(customize: root => root["SqlToAi:Custom:Value"] = "x");
+        string file = temp.CreateFile("user-root/appsettings.json", json);
+
+        var result = await UserConfigurationTests.RunAsync(temp, temp.GetPath("user-root"), "query-help");
+
+        Assert.True(result.ExitCode == 0, result.Error);
+        Assert.Empty(result.Error);
+        Assert.Equal(json,await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task BaseFileWithByteOrderMark_LoadsWithoutRewriting()
+    {
+        using var temp = TestTempDirectory.Create();
+        byte[] content = [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(SettingsFiles.Complete())];
+        string file = temp.CreateBinaryFile("user-root/appsettings.json", content);
+
+        var result = await UserConfigurationTests.RunAsync(temp, temp.GetPath("user-root"), "query-help");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Empty(result.Error);
+        Assert.Equal(content, await File.ReadAllBytesAsync(file, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task OldBaseFileWithByteOrderMark_IsMigratedWithoutTheMark()
+    {
+        using var temp = TestTempDirectory.Create();
+        byte[] content = [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(SettingsMigratorTests.OldSettings)];
+        string file = temp.CreateBinaryFile("user-root/appsettings.json", content);
+
+        var result = await UserConfigurationTests.RunAsync(temp, temp.GetPath("user-root"), "query-help");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("Settings migrated", result.Error, StringComparison.Ordinal);
+        Assert.NotEqual(0xEF, (await File.ReadAllBytesAsync(file, TestContext.Current.CancellationToken))[0]);
+        string backup = Assert.Single(Directory.GetFiles(temp.GetPath("user-root"), "appsettings.json.bak-*"));
+        Assert.Equal(content, await File.ReadAllBytesAsync(backup, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task EnvironmentFileWithByteOrderMark_IsAppliedOnTopOfTheBaseFile()
+    {
+        using var temp = TestTempDirectory.Create();
+        temp.CreateFile("user-root/appsettings.json", SettingsFiles.Complete("base-server", "test"));
+        byte[] environment = [.. Encoding.UTF8.GetPreamble(), .. """{"SqlToAi":{"Servers":{"test":{"Server":"environment-file-server"}}}}"""u8];
+        temp.CreateBinaryFile("user-root/appsettings.StartupTest.json", environment);
+
+        var result = await UserConfigurationTests.RunAsync(temp, temp.GetPath("user-root"), "inspect");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Empty(result.Error);
+        using var output = JsonDocument.Parse(result.Output);
+        Assert.Equal("environment-file-server", output.RootElement.GetProperty("Server").GetString());
+    }
+
+    public static TheoryData<string, string, string> NonObjectLoginCases => new()
+    {
+        { "global scalar", """{"SqlToAi":{"Logins":{"ReadOnly":"x"}}}""", "SqlToAi:Logins:ReadOnly" },
+        { "global null", """{"SqlToAi":{"Logins":{"ReadOnly":null}}}""", "SqlToAi:Logins:ReadOnly" },
+        { "global array", """{"SqlToAi":{"Logins":{"ReadOnly":[{"UserId":"u"}]}}}""", "SqlToAi:Logins:ReadOnly" },
+        { "global number", """{"SqlToAi":{"Logins":{"ReadWrite":1}}}""", "SqlToAi:Logins:ReadWrite" },
+        { "global section", """{"SqlToAi":{"Logins":"x"}}""", "SqlToAi:Logins" },
+        { "server scalar", """{"SqlToAi":{"Servers":{"primary":{"Logins":{"SchemaOnly":true}}}}}""", "SqlToAi:Servers:primary:Logins:SchemaOnly" },
+        { "server section", """{"SqlToAi":{"Servers":{"primary":{"Logins":null}}}}""", "SqlToAi:Servers:primary:Logins" },
+        { "flattened", """{"SqlToAi:Logins:ReadOnly":"x"}""", "SqlToAi:Logins:ReadOnly" }
+    };
+
+    [Theory]
+    [MemberData(nameof(NonObjectLoginCases))]
+    public async Task LoginEntryThatIsNotAnObject_InTheBaseFile_FailsAtStartupWithGuidance(string name, string json, string path)
+    {
+        _ = name;
+        using var temp = TestTempDirectory.Create();
+        string file = temp.CreateFile("user-root/appsettings.json", json);
+
+        var result = await UserConfigurationTests.RunAsync(temp, temp.GetPath("user-root"), "query-help");
+
+        AssertRejected(result, file);
+        Assert.Contains($"Login setting '{path}'", result.Error, StringComparison.Ordinal);
+        Assert.Contains("must be an object", result.Error, StringComparison.Ordinal);
+        Assert.Contains("SchemaOnly, ReadOnlyAnonymized, ReadOnly, ReadWriteAnonymized, ReadWrite", result.Error, StringComparison.Ordinal);
+        Assert.Equal(json, await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
+        Assert.Empty(Directory.GetFiles(temp.GetPath("user-root"), "*.bak-*"));
+    }
+
+    [Fact]
+    public async Task LoginEntryThatIsNotAnObject_InTheEnvironmentFile_FailsAtStartup()
+    {
+        using var temp = TestTempDirectory.Create();
+        string baseFile = temp.CreateFile("user-root/appsettings.json", SettingsFiles.Complete());
+        string environmentFile = temp.CreateFile("user-root/appsettings.StartupTest.json", """{"SqlToAi":{"Logins":{"ReadOnly":"x"}}}""");
+
+        var result = await UserConfigurationTests.RunAsync(temp, temp.GetPath("user-root"), "query-help");
+
+        AssertRejected(result, baseFile);
+        Assert.Contains("Login setting 'SqlToAi:Logins:ReadOnly'", result.Error, StringComparison.Ordinal);
+        Assert.Contains(environmentFile, result.Error, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("SqlToAi__Logins__ReadOnly", "SqlToAi:Logins:ReadOnly")]
+    [InlineData("SqlToAi__Servers__primary__Logins__ReadWrite", "SqlToAi:Servers:primary:Logins:ReadWrite")]
+    [InlineData("SqlToAi__Logins", "SqlToAi:Logins")]
+    public async Task LoginEntryThatIsNotAnObject_InAnEnvironmentVariable_FailsAtStartupWithoutDisclosingTheValue(string variable, string path)
+    {
+        using var temp = TestTempDirectory.Create();
+        string baseFile = temp.CreateFile("user-root/appsettings.json", SettingsFiles.Complete());
+
+        var result = await UserConfigurationTests.RunAsync(temp, temp.GetPath("user-root"), "query-help",
+            new Dictionary<string, string?> { [variable] = "secret-marker" });
+
+        AssertRejected(result, baseFile);
+        Assert.Contains($"Login setting '{path}' in an environment setting must be an object", result.Error, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret-marker", result.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task LoginFieldsInEnvironmentVariables_AreStillAccepted()
+    {
+        using var temp = TestTempDirectory.Create();
+        temp.CreateFile("user-root/appsettings.json", SettingsFiles.Complete());
+
+        var result = await UserConfigurationTests.RunAsync(temp, temp.GetPath("user-root"), "query-help",
+            new Dictionary<string, string?> { ["SqlToAi__Logins__ReadOnly__IntegratedSecurity"] = "true" });
 
         Assert.Equal(0, result.ExitCode);
         Assert.Empty(result.Error);
