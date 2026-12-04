@@ -42,8 +42,9 @@ either route can start the server, create `%LOCALAPPDATA%\SqlToAi\appsettings.js
 manually from the supplied template; bundle installation does not create it.
 Updates preserve the separate user settings and logs. At startup the base settings
 file is migrated to the current model: missing options are added with their defaults
-and the removed database grants and server credentials are dropped (a backup is
-written and reported, see [settings migration](docs/configuration.md#settings-migration)).
+and the removed database grants and server credentials are dropped. The backup
+written first contains the previous credentials in plain text; see
+[settings migration](docs/configuration.md#settings-migration).
 Upgrading from the old single-server settings still requires manually moving old
 sections and provider settings under a named server and renaming environment keys;
 follow the [upgrade instructions](SETUP.md#upgrading-from-single-server-settings).
@@ -70,32 +71,28 @@ logins deliberately. The separate
 local demo credentials and a `ReadWrite` login. Select it manually for a local
 test database only; the host does not load it automatically.
 
-Access is decided by SQL Server. Each access level uses its own SQL login, and
-SqlToAi discovers which databases each login can reach. For Windows
-authentication and string masking, configure the `Logins` and `Servers`
-sections with the following, substituting your server:
+Access is decided by SQL Server. Each access level has its own SQL login, and
+SqlToAi discovers which databases each login can reach. In the copied template,
+set the server and fill in the entries of the levels you want to offer
+(`SchemaOnly`, `ReadOnlyAnonymized`, `ReadOnly`, `ReadWriteAnonymized`,
+`ReadWrite`); this example offers string-masked read access:
 
 ```json
 "Logins": {
-  "ReadOnlyAnonymized": { "IntegratedSecurity": true }
+  "ReadOnlyAnonymized": { "UserId": "SqlToAiReadOnly", "Password": "<password>" }
 },
 "Servers": {
-  "primary": {
-    "Server": "localhost\\MSSQLSERVER2022",
-    "ConnectTimeoutSeconds": 30
-  }
+  "primary": { "Server": "localhost\\SQLEXPRESS" }
 }
 ```
 
-These sections belong inside the existing `SqlToAi` object. Keep
-`Anonymizer.Enabled` set to `true`. A database that no configured login can
-access is denied, and a level without a login is unavailable. Create the SQL
-Server logins with only the permissions their level needs and give each login a
-user only in the intended databases (see [SQL Server permissions](docs/security.md#sql-server-permissions)).
-`master`, `model`, `msdb` and `tempdb` are excluded by default.
-
-See [configuration](docs/configuration.md) for manual setup, SQL authentication,
-per-field environment overrides, metadata, and logging.
+A level without a login grants nothing, and a database that no configured login
+can access is denied. Create the SQL Server logins with only the permissions
+their level needs and give each login a user only in the intended databases
+(see [SQL Server permissions](docs/security.md#sql-server-permissions)). Keep
+passwords out of the file with per-field environment overrides. See
+[configuration](docs/configuration.md) for `IntegratedSecurity`, per-server
+logins, excluded databases, environment overrides, metadata and logging.
 
 ### Connect an MCP client
 

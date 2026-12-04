@@ -5,8 +5,10 @@ This directory contains the SQL script (`01_fictional_schema.sql`) to set up the
 For a local manual demo or SQL integration test setup, use the separate
 [DemoDB example profile](../src/SqlToAi/demo-profile.json). It configures a
 `ReadWrite` login for the `test` server and contains fictional throwaway
-credentials for the configured local SQL Server instance; the login must be able
-to access `DemoDB`. The production host never loads this
+credentials for the configured local SQL Server instance (the SQL login `Agent`);
+the login needs a user in `DemoDB`, because SqlToAi lists only databases that a
+level login can access, and the schema script grants the procedure permissions
+only when the `Agent` user already exists. The production host never loads this
 file automatically. The main [settings template](../src/SqlToAi/appsettings.json)
 contains no credentials or level logins.
 

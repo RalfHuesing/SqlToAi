@@ -18,10 +18,10 @@ template lists every option with its default.
 {
   "SqlToAi": {
     "Logins": {
-      "SchemaOnly":          { "Enabled": true, "UserId": "", "Password": "", "IntegratedSecurity": false },
-      "ReadOnlyAnonymized":  { "Enabled": true, "UserId": "", "Password": "", "IntegratedSecurity": false },
-      "ReadOnly":            { "Enabled": true, "UserId": "", "Password": "", "IntegratedSecurity": false },
-      "ReadWriteAnonymized": { "Enabled": true, "UserId": "", "Password": "", "IntegratedSecurity": false },
+      "SchemaOnly":          { "Enabled": true, "UserId": "", "Password": "", "IntegratedSecurity": false, "AllowServerAdmin": false },
+      "ReadOnlyAnonymized":  { "Enabled": true, "UserId": "", "Password": "", "IntegratedSecurity": false, "AllowServerAdmin": false },
+      "ReadOnly":            { "Enabled": true, "UserId": "", "Password": "", "IntegratedSecurity": false, "AllowServerAdmin": false },
+      "ReadWriteAnonymized": { "Enabled": true, "UserId": "", "Password": "", "IntegratedSecurity": false, "AllowServerAdmin": false },
       "ReadWrite":           { "Enabled": true, "UserId": "", "Password": "", "IntegratedSecurity": false, "AllowServerAdmin": false }
     },
     "Discovery": { "CacheTtlSeconds": 60, "CommandTimeoutSeconds": 30 },
@@ -30,7 +30,8 @@ template lists every option with its default.
         "Server": "",
         "TrustServerCertificate": false,
         "ConnectTimeoutSeconds": 30,
-        "ExcludedDatabases": [ "master", "model", "msdb", "tempdb" ],
+        "ExcludeSystemDatabases": true,
+        "ExcludedDatabases": [],
         "Logins": { "<same five entries as above>": { "AllowServerAdmin": false } },
         "MetadataProvider": { "...": "unchanged" },
         "AnonymizationRules": { "...": "unchanged, CacheTtlSeconds default 30" }
@@ -46,18 +47,25 @@ template lists every option with its default.
   or `IntegratedSecurity` is true. SQL authentication requires `UserId` and `Password`
   (same validation as today's server credentials).
 - Effective login per server and level: the server entry if it is configured or explicitly
-  `Enabled=false`; otherwise the global entry. An empty server entry (as written by the
-  template/migration) therefore inherits. `Enabled=false` on the server switches a level off
-  for that server even when a global default exists.
+  `Enabled=false`; otherwise the global entry. An entry that is neither (as written by the
+  template/migration, which carries only `AllowServerAdmin: false`) therefore inherits the
+  global entry including its `AllowServerAdmin`; the flag of an entry that is not effective is
+  ignored. `Enabled=false` on the server switches a level off for that server even when a
+  global default exists.
+- `Logins`, `Servers.<alias>.Logins` and each level entry must be JSON objects; a scalar,
+  `null` or array (or an environment variable that sets such a path itself) is a startup
+  error, because the binder would otherwise leave the level silently unconfigured.
 - Only levels with an effective configured login grant anything. No configured login on a
   server means every database on it resolves to `None` (default-deny).
 - `UserId`, `Password` support `%VARIABLE%` expansion and environment overrides like other
   fields (`SqlToAi__Logins__ReadOnly__Password`, `SqlToAi__Servers__<alias>__Logins__ReadOnly__Password`).
 - Removed: `Servers.<alias>.UserId`, `.Password`, `.IntegratedSecurity`, the whole
   `Databases` section (including the unused `Databases.CacheTtlSeconds`).
-- `ExcludedDatabases` keeps its glob semantics and overrides discovery. Its code default and
-  template default become `master`, `model`, `msdb`, `tempdb` (these are reachable through
-  `guest` for every login). An explicitly configured list replaces the default.
+- `ExcludeSystemDatabases` (default `true`) excludes `master`, `model`, `msdb` and `tempdb`
+  (reachable through `guest` for every login). `ExcludedDatabases` keeps its glob semantics,
+  overrides discovery and holds additional patterns only; its default is an empty list. A
+  pre-filled default list would be partially replaced by shorter overrides, because
+  configuration arrays merge by index across sources.
 - `MetadataProviderOptions.Enabled` code default becomes `false` to match template and docs.
 - `AnonymizationRules.CacheTtlSeconds` default 30 (done in slice A).
 
@@ -91,7 +99,8 @@ Per server alias, a snapshot is loaded and cached for `Discovery.CacheTtlSeconds
    has no login of its own, so the access also carries the login level (`ReadOnly`); the
    login level is always a level whose login reaches the database. Keep that logic in one
    place (today `TargetAccessPolicy`).
-4. `ExcludedDatabases` matches the raw name and yields `None`.
+4. System databases (while `ExcludeSystemDatabases` is true) and `ExcludedDatabases` matches
+   of the raw name yield `None`; a pattern that times out counts as a match.
 5. Database names compare case-insensitively (as today's `HasSamePolicyIdentity`).
 
 Failures, fail-closed:
@@ -137,8 +146,9 @@ order.
 Runs in `UserConfiguration.Load` on the base file `%LOCALAPPDATA%\SqlToAi\appsettings.json`
 before the configuration is built.
 
-- Parse with `JsonNode` (allow comments and trailing commas). Preserve unknown keys and the
-  order of existing keys where possible.
+- Parse with `JsonNode` (allow comments and trailing commas; a leading UTF-8 byte order mark
+  is ignored and not written back). Preserve unknown keys and the order of existing keys where
+  possible.
 - Steps:
   1. Remove `Servers.<alias>.UserId`, `.Password`, `.IntegratedSecurity` and the `Databases`
      section. Old grants are not converted into logins, because the old single login usually
@@ -148,9 +158,17 @@ before the configuration is built.
      `Servers.primary` object is the schema applied to each configured alias; it does not
      add a `primary` alias to files that use other aliases. A file without any server gets
      no server added (validation then reports it as today).
+  3. Reset `ExcludedDatabases` to `[]` when it equals exactly `master`, `model`, `msdb`,
+     `tempdb` (case-insensitive, any order) and `ExcludeSystemDatabases` is absent: that is
+     the list written by the first version of this migration.
+- Keys that use `:` as a path delimiter inside the `SqlToAi` section make startup fail only
+  when a change is needed (the appended keys could collide with them); a file that needs no
+  change starts normally.
 - Only when the content changed: write a backup `appsettings.json.bak-<yyyyMMddHHmmss>`
   next to the file, then replace the file atomically (temp file + replace). Comments are lost;
-  the backup keeps them.
+  the backup keeps them. The backup is a byte-for-byte copy and contains the previous
+  credentials in plain text; the report says so and asks to delete it once the level logins
+  are configured. A partially written backup or temporary file is removed when writing fails.
 - Report on stderr and in the application log: backup path, removed keys and, for removed
   grants, the list of `alias/database` entries and levels, with a hint to create per-level
   SQL logins. Never print passwords.
