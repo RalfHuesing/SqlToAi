@@ -18,8 +18,8 @@ error through the dispatcher.
 | Tool | Required arguments | Optional arguments | Result |
 | --- | --- | --- | --- |
 | `sql_list_servers` | None | None | List of configured named server aliases |
-| `sql_list_databases` | `server` | None | Permitted databases on the specified server alias |
-| `sql_search_databases` | `server`, `search_term` | None | Permitted databases on the specified server matching a substring |
+| `sql_list_databases` | `server` | None | Databases on the specified server alias that at least one configured level login can access, minus the server's excluded databases; fails only when every login failed |
+| `sql_search_databases` | `server`, `search_term` | None | The same databases, filtered by a substring |
 | `sql_get_environment` | `database` | None | Server version, edition, engine edition, compatibility level, collation, state, and read-only status in a compact JSON result |
 | `sql_validate_query` | `query`, `database` | `parameters` | Validation message; SQL Server `NOEXEC` compilation without executing the query |
 | `sql_search_objects` | `search_term`, `database` | `max_results`, `object_type` | Object matches; `object_type` matches SQL Server `type_desc`, supporting LIKE patterns such as `SQL_%` |
@@ -62,7 +62,7 @@ Allowlisted fields that the database server does not provide (such as `product_m
 
 ### Cache refresh
 
-`sql_refresh` drops the in-memory caches so changes in SQL take effect on the next call instead of after the cache TTL. Currently it clears the cached [central anonymization rules](security.md#central-anonymization-rules) (default TTL 30 seconds, `AnonymizationRules.CacheTtlSeconds`); further server-side caches register with the same tool. It makes no SQL call and does not reload `appsettings.json`, which still requires a restart.
+`sql_refresh` drops the in-memory caches so changes in SQL take effect on the next call instead of after the cache TTL. It clears the cached [central anonymization rules](security.md#central-anonymization-rules) (default TTL 30 seconds, `AnonymizationRules.CacheTtlSeconds`) and the database discovery snapshots (default TTL 60 seconds, `Discovery.CacheTtlSeconds`), so databases or permissions changed in SQL Server are picked up immediately; further server-side caches register with the same tool. It makes no SQL call and does not reload `appsettings.json`, which still requires a restart.
 
 The optional `server` argument limits the refresh to one configured alias (case-insensitive); omitted or null clears all servers. An unknown or malformed alias, or a non-string value, fails with `SQL-AI-0001` and clears nothing. The result is one JSON text block; `server` is the canonical alias or `null` for all servers, and `cleared_entries` counts the dropped cache entries (0 when nothing was cached):
 
@@ -222,7 +222,7 @@ The tool returns a compact JSON metadata response:
 
 `sql_explain_query` inspects how SQL Server's optimizer plans to execute a read-only `SELECT` query without executing it or returning table rows, returning a compact operator hierarchy, estimated rows, subtree costs, and allowlisted compiler warnings rather than an XML dump or a tuning verdict.
 
-The required `database` argument is resolved once as a qualified `alias/database` target. Malformed, unqualified or unknown targets fail with `SQL-AI-0001` before any database work; targets denied by static configuration or assigned `AccessLevel.None` fail with `SQL-AI-0104` before any connection is opened. It is permitted on all other access levels, including `SchemaOnly`, `ReadOnlyAnonymized`, `ReadOnly`, `ReadWriteAnonymized`, and `ReadWrite`.
+The required `database` argument is resolved once as a qualified `alias/database` target. Malformed, unqualified or unknown targets fail with `SQL-AI-0001` before any database work; targets that are excluded or that no configured login can access (`AccessLevel.None`) fail with `SQL-AI-0104` before any connection is opened. It is permitted on all other access levels, including `SchemaOnly`, `ReadOnlyAnonymized`, `ReadOnly`, `ReadWriteAnonymized`, and `ReadWrite`.
 
 The accepted statement shape is closed: optional leading `DECLARE` statements followed by exactly one `SELECT` statement without `INTO`. Nothing may follow the `SELECT`. Statements are checked before any database connection:
 - Mutating statements (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `SELECT INTO`, `EXEC`, DDL) fail with `SQL-AI-0107` across all access levels, including `ReadWrite` and `ReadWriteAnonymized`.

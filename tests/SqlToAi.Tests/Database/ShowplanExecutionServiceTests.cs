@@ -106,6 +106,7 @@ public sealed class ShowplanExecutionServiceTests
         public TrackingShowplanConnection? LastConnection { get; private set; }
         public List<ExecutedCommandRecord> ExecutedCommands { get; } = [];
         public List<bool> RequestedPoolings { get; } = [];
+        public List<AccessLevel> RequestedLevels { get; } = [];
         public Func<DbCommand, CancellationToken, Task<DbDataReader>>? CustomReaderHandler { get; set; }
         public Func<DbCommand, CancellationToken, Task<int>>? CustomNonQueryHandler { get; set; }
         public Exception? ConnectionOpenFailure { get; set; }
@@ -114,12 +115,10 @@ public sealed class ShowplanExecutionServiceTests
 
         private sealed class TestFactory(ShowplanTestHarness harness) : IDatabaseConnectionFactory
         {
-            public DbConnection CreateTargetConnection(DatabaseTargetContext target) =>
-                CreateTargetConnection(target, pooling: true);
-
-            public DbConnection CreateTargetConnection(DatabaseTargetContext target, bool pooling)
+            public DbConnection CreateTargetConnection(DatabaseTargetContext target, AccessLevel level, bool pooling = true)
             {
                 harness.RequestedPoolings.Add(pooling);
+                harness.RequestedLevels.Add(level);
                 if (harness.ConnectionOpenFailure is not null)
                 {
                     throw harness.ConnectionOpenFailure;
@@ -160,7 +159,7 @@ public sealed class ShowplanExecutionServiceTests
                 return harness.LastConnection;
             }
 
-            public Result<DbConnection> CreateCatalogConnection(string? serverAlias) =>
+            public Result<DbConnection> CreateCatalogConnection(string? serverAlias, AccessLevel level) =>
                 Result<DbConnection>.Failure(SqlToAiError.InvalidParameters("Not supported"));
         }
     }
@@ -231,17 +230,18 @@ public sealed class ShowplanExecutionServiceTests
     public void SqlServerConnectionFactory_EnforcesPoolingFalse_WhenRequested()
     {
         var options = new SqlToAiOptions().WithNamedServers("srv1");
+        options.Logins.ReadOnly.IntegratedSecurity = true;
         var bound = Options.Create(options);
         var factory = new SqlConnectionFactory(bound);
         var target = new DatabaseTargetContext("srv1", "TestDb");
 
-        var nonPooledConn = factory.CreateTargetConnection(target, pooling: false);
+        var nonPooledConn = factory.CreateTargetConnection(target, AccessLevel.ReadOnly, pooling: false);
         Assert.Contains("Pooling=False", nonPooledConn.ConnectionString, StringComparison.OrdinalIgnoreCase);
 
-        var pooledConn = factory.CreateTargetConnection(target, pooling: true);
+        var pooledConn = factory.CreateTargetConnection(target, AccessLevel.ReadOnly, pooling: true);
         Assert.DoesNotContain("Pooling=False", pooledConn.ConnectionString, StringComparison.OrdinalIgnoreCase);
 
-        var defaultConn = factory.CreateTargetConnection(target);
+        var defaultConn = factory.CreateTargetConnection(target, AccessLevel.ReadOnly);
         Assert.DoesNotContain("Pooling=False", defaultConn.ConnectionString, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -527,4 +527,27 @@ public sealed class ShowplanExecutionServiceTests
         Assert.Equal(SqlToAiError.InfrastructureErrorCode, result.Error.Code);
         Assert.Contains("Endpoint unreachable", result.Error.Message);
     }
+
+    [Theory]
+    [InlineData(AccessLevel.SchemaOnly)]
+    [InlineData(AccessLevel.ReadOnlyAnonymized)]
+    [InlineData(AccessLevel.ReadWrite)]
+    public async Task ExecuteShowplanAsync_ConnectsWithTheCallersAccessLevel(AccessLevel level)
+    {
+        var (service, harness) = CreateService();
+        var target = new DatabaseTargetContext("srv1", "TestDb");
+
+        var result = await service.ExecuteShowplanAsync(target, level, "SELECT 1", cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal([level], harness.RequestedLevels);
+    }
+}
+
+internal static class ShowplanTestExtensions
+{
+    public static Task<Result<string>> ExecuteShowplanAsync(
+        this ShowplanExecutionService service, DatabaseTargetContext target, string query,
+        object? parameters = null, CancellationToken cancellationToken = default)
+        => service.ExecuteShowplanAsync(target, AccessLevel.ReadOnly, query, parameters, cancellationToken);
 }

@@ -26,7 +26,6 @@ internal static class TestTargets
             options.Servers[alias] = new NamedServerOptions
             {
                 Server = ".\\SQLTEST",
-                IntegratedSecurity = true,
                 MetadataProvider = new MetadataProviderOptions { Enabled = true },
                 AnonymizationRules = new AnonymizationRulesOptions { Enabled = true }
             };

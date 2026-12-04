@@ -76,7 +76,7 @@ public sealed class ToolRegistry
     private static ToolDefinition BuildListDatabases() => new()
     {
         Name = McpConstants.ToolListDatabases,
-        Description = "Lists all databases on the specified server alias that are permitted by security configuration.",
+        Description = "Lists all databases on the specified server alias that at least one configured access-level login can access (discovered from SQL Server permissions).",
         InputSchema = new ToolInputSchema
         {
             Properties = new Dictionary<string, ToolParameterDefinition>

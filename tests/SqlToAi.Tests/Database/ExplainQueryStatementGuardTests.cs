@@ -10,23 +10,12 @@ namespace SqlToAi.Tests.Database;
 public sealed class ExplainQueryStatementGuardTests
 {
     private static readonly DatabaseTargetContext AllowedTarget = new("primary", "TestDb");
-    private static readonly DatabaseTargetContext ExcludedTarget = new("primary", "ExcludedDb");
 
-    private sealed class TargetFilteringSecurityGuard : ISecurityGuard
+    private static (ExplainQueryStatementGuard Guard, object Unused, IReadOnlyGuard ReadOnlyGuard) CreateGuard()
     {
-        public HashSet<DatabaseTargetContext> AllowedTargets { get; } = [];
-        public bool IsTargetAllowed(DatabaseTargetContext target) => AllowedTargets.Contains(target);
-    }
-
-    private static (ExplainQueryStatementGuard Guard, TargetFilteringSecurityGuard SecurityGuard, IReadOnlyGuard ReadOnlyGuard) CreateGuard()
-    {
-        var securityGuard = new TargetFilteringSecurityGuard();
-        securityGuard.AllowedTargets.Add(AllowedTarget);
-
         var realReadOnlyGuard = new ReadOnlyGuard();
-
-        var guard = new ExplainQueryStatementGuard(securityGuard, realReadOnlyGuard);
-        return (guard, securityGuard, realReadOnlyGuard);
+        var guard = new ExplainQueryStatementGuard(realReadOnlyGuard);
+        return (guard, new object(), realReadOnlyGuard);
     }
 
     // -------------------------------------------------------------------------
@@ -198,19 +187,8 @@ public sealed class ExplainQueryStatementGuardTests
     }
 
     // -------------------------------------------------------------------------
-    // 7. Access checks: None & excluded targets fail with SQL-AI-0104; others pass
+    // 7. Access checks
     // -------------------------------------------------------------------------
-
-    [Fact]
-    public void ValidateAccess_TargetNotAllowed_FailsWithSqlAi0104()
-    {
-        var (guard, _, _) = CreateGuard();
-
-        var result = guard.ValidateAccess(ExcludedTarget, AccessLevel.ReadOnly);
-
-        Assert.True(result.IsFailure);
-        Assert.Equal(SqlToAiError.SafetyCheckFailedCode, result.Error.Code);
-    }
 
     [Fact]
     public void ValidateAccess_AccessLevelNone_FailsWithSqlAi0104()

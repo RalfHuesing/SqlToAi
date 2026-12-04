@@ -10,10 +10,17 @@ namespace SqlToAi.Tests.Database;
 
 internal sealed class SchemaBatchTestFactory : IDatabaseConnectionFactory
 {
-    public DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target) => CreateConnection(target.DatabaseName);
-    public SqlToAi.Domain.Result<System.Data.Common.DbConnection> CreateCatalogConnection(string? serverAlias) => throw new NotSupportedException();
+    public DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Domain.AccessLevel level, bool pooling = true) => CreateConnection(target.DatabaseName);
+    public SqlToAi.Domain.Result<System.Data.Common.DbConnection> CreateCatalogConnection(string? serverAlias, SqlToAi.Domain.AccessLevel level) => throw new NotSupportedException();
 
-    internal SqlToAiOptions Options { get; } = new SqlToAiOptions { Databases = new DatabasesOptions { SchemaOnly = [TestConstants.QualifiedDatabaseName] } }.WithNamedServers(TestTargets.ServerAlias);
+    internal SqlToAiOptions Options { get; } = CreateOptions();
+
+    private static SqlToAiOptions CreateOptions()
+    {
+        var options = new SqlToAiOptions().WithNamedServers(TestTargets.ServerAlias);
+        options.Databases.SchemaOnly = [TestConstants.QualifiedDatabaseName];
+        return options;
+    }
     internal List<string> SchemaFetches { get; } = [];
     internal List<string> Commands { get; } = [];
     internal int ConnectionCount { get; private set; }
@@ -27,7 +34,8 @@ internal sealed class SchemaBatchTestFactory : IDatabaseConnectionFactory
     internal SchemaService Service(IMetadataProvider? metadata = null, SqlToAi.Anonymization.IAnonymizationPolicyResolver? policy = null)
     {
         var bound = Microsoft.Extensions.Options.Options.Create(Options);
-        return new SchemaService(this, new SecurityGuard(bound), new AccessLevelProvider(bound),
+        var catalog = TestAccess.Catalog(Options);
+        return new SchemaService(this, new AccessLevelProvider(catalog), catalog,
             metadata ?? Metadata, policy ?? new SearchableAnonymizePolicyResolver("Secret"), bound, NullLogger<SchemaService>.Instance);
     }
 
@@ -90,26 +98,25 @@ internal sealed class SchemaBatchTestFactory : IDatabaseConnectionFactory
     internal sealed class RecordingMetadata : IMetadataProvider
     {
         internal List<string> Calls { get; } = [];
+        internal List<SqlToAi.Domain.AccessLevel> Levels { get; } = [];
 
-        public Task<string?> GetTableDescriptionAsync(string databaseName, string tableName, CancellationToken cancellationToken = default)
+        public Task<string?> GetTableDescriptionAsync(SqlToAi.Domain.DatabaseTargetContext target, string tableName, CancellationToken cancellationToken = default, SqlToAi.Domain.AccessLevel accessLevel = SqlToAi.Domain.AccessLevel.None)
         {
             Calls.Add(tableName);
+            Levels.Add(accessLevel);
             return Task.FromResult<string?>("enriched table description");
         }
 
-        public Task<IReadOnlyDictionary<string, string>> GetColumnDescriptionsAsync(string databaseName, string tableName, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string> { ["Secret"] = "enriched column description" });
+        public Task<IReadOnlyDictionary<string, string>> GetColumnDescriptionsAsync(SqlToAi.Domain.DatabaseTargetContext target, string tableName, CancellationToken cancellationToken = default, SqlToAi.Domain.AccessLevel accessLevel = SqlToAi.Domain.AccessLevel.None)
+        {
+            Levels.Add(accessLevel);
+            return Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string> { ["Secret"] = "enriched column description" });
+        }
 
-        public Task<string?> GetTableDescriptionAsync(SqlToAi.Domain.DatabaseTargetContext target, string tableName, CancellationToken cancellationToken = default)
-            => GetTableDescriptionAsync(target.DatabaseName, tableName, cancellationToken);
+        public Task<string?> GetTableDescriptionAsync(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Database.SchemaObjectIdentity identity, CancellationToken cancellationToken = default, SqlToAi.Domain.AccessLevel accessLevel = SqlToAi.Domain.AccessLevel.None)
+            => GetTableDescriptionAsync(target, identity.DisplayName, cancellationToken, accessLevel);
 
-        public Task<IReadOnlyDictionary<string, string>> GetColumnDescriptionsAsync(SqlToAi.Domain.DatabaseTargetContext target, string tableName, CancellationToken cancellationToken = default)
-            => GetColumnDescriptionsAsync(target.DatabaseName, tableName, cancellationToken);
-
-        public Task<string?> GetTableDescriptionAsync(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Database.SchemaObjectIdentity identity, CancellationToken cancellationToken = default)
-            => GetTableDescriptionAsync(target, identity.DisplayName, cancellationToken);
-
-        public Task<IReadOnlyDictionary<string, string>> GetColumnDescriptionsAsync(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Database.SchemaObjectIdentity identity, CancellationToken cancellationToken = default)
-            => GetColumnDescriptionsAsync(target, identity.DisplayName, cancellationToken);
+        public Task<IReadOnlyDictionary<string, string>> GetColumnDescriptionsAsync(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Database.SchemaObjectIdentity identity, CancellationToken cancellationToken = default, SqlToAi.Domain.AccessLevel accessLevel = SqlToAi.Domain.AccessLevel.None)
+            => GetColumnDescriptionsAsync(target, identity.DisplayName, cancellationToken, accessLevel);
     }
 }

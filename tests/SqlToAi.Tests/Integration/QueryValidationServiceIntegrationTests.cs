@@ -77,9 +77,9 @@ public sealed class QueryValidationServiceIntegrationTests
     {
         // A forced read-only access level must reject opaque EXEC before validation starts.
         var customAccessProvider = new FakeAccessLevelProvider(AccessLevel.ReadOnly);
-        var customValidator = new QuerySafetyValidator(_fx.SecurityGuard, customAccessProvider, _fx.ReadOnlyGuard);
+        var customValidator = new QuerySafetyValidator(customAccessProvider, _fx.ReadOnlyGuard);
         var service = new QueryValidationService(
-            _fx.ConnectionFactory,
+            _fx.CreateFactoryWithLoginFor(AccessLevel.ReadOnly),
             customValidator,
             Microsoft.Extensions.Options.Options.Create(_fx.Options),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<QueryValidationService>.Instance);
@@ -93,13 +93,5 @@ public sealed class QueryValidationServiceIntegrationTests
         Assert.Equal(SqlToAiError.WriteOperationBlockedCode, result.Error.Code);
     }
 
-    private sealed class FakeAccessLevelProvider(AccessLevel level) : IAccessLevelProvider
-    {
-        public Task<SqlToAi.Domain.AccessLevel> GetTargetAccessLevelAsync(SqlToAi.Domain.DatabaseTargetContext target, CancellationToken cancellationToken = default)
-            => Task.FromResult(level);
-
-        public Task<AccessLevel> GetAccessLevelAsync(string databaseName, CancellationToken cancellationToken = default)
-            => Task.FromResult(level);
-    }
 }
 

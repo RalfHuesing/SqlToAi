@@ -1,7 +1,9 @@
 using SqlToAi.Configuration;
+using SqlToAi.Database;
 using SqlToAi.Domain;
 using SqlToAi.Security;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using System.IO;
 using SqlToAi.Tests.TestSupport;
@@ -21,14 +23,21 @@ public sealed class SqlToAiOptionsTests
         // Assert
         Assert.NotNull(options.Servers);
         Assert.Empty(options.Servers);
-        Assert.NotNull(options.Databases);
+        Assert.NotNull(options.Logins);
         Assert.NotNull(options.Anonymizer);
 
-        Assert.Empty(options.Databases.ReadWrite);
-        Assert.Empty(options.Databases.ReadWriteAnonymized);
-        Assert.Empty(options.Databases.ReadOnly);
-        Assert.Empty(options.Databases.ReadOnlyAnonymized);
-        Assert.Empty(options.Databases.SchemaOnly);
+        foreach (AccessLevel level in LevelLogins.Levels)
+        {
+            LevelLoginOptions login = options.Logins.Get(level)!;
+            Assert.True(login.Enabled);
+            Assert.False(login.IsConfigured);
+            Assert.False(login.IntegratedSecurity);
+        }
+
+        Assert.Null(options.Logins.Get(AccessLevel.None));
+        Assert.Equal(60, options.Discovery.CacheTtlSeconds);
+        Assert.False(new MetadataProviderOptions().Enabled);
+        Assert.Equal(["master", "model", "msdb", "tempdb"], new NamedServerOptions().EffectiveExcludedDatabases);
         Assert.True(options.Anonymizer.Enabled);
         Assert.Equal("ScramblePattern", options.Anonymizer.DefaultMode);
         Assert.Equal(10_485_760L, options.QueryExecution.MaxScriptFileSizeBytes);
@@ -49,9 +58,17 @@ public sealed class SqlToAiOptionsTests
         Assert.Equal(30, options.Logging.AppLog.RetainedFileCount);
         Assert.Equal(90, options.Logging.ErrorLog.RetainedFileCount);
 
-        var accessLevels = new AccessLevelProvider(Options.Create(options));
-        Assert.Equal(AccessLevel.None,
-            await accessLevels.GetTargetAccessLevelAsync(new DatabaseTargetContext("test", "DemoDB"), TestContext.Current.CancellationToken));
+        var result = await RealAccessLevels(options)
+            .GetTargetAccessLevelAsync(new DatabaseTargetContext("test", "DemoDB"), TestContext.Current.CancellationToken);
+        Assert.True(result.IsSuccess);
+        Assert.Equal(AccessLevel.None, result.Value);
+    }
+
+    private static AccessLevelProvider RealAccessLevels(SqlToAiOptions options)
+    {
+        var bound = Options.Create(options);
+        return new AccessLevelProvider(new DatabaseAccessCatalog(
+            new SqlConnectionFactory(bound), bound, NullLogger<DatabaseAccessCatalog>.Instance));
     }
 
     [Fact]
@@ -61,17 +78,23 @@ public sealed class SqlToAiOptionsTests
         var demoOptions = LoadOptions("appsettings.integration.json");
         var defaults = new SqlToAiOptions();
 
-        Assert.Equal(defaults.Databases.ReadWrite, templateOptions.Databases.ReadWrite);
-        Assert.Equal(defaults.Databases.ReadWriteAnonymized, templateOptions.Databases.ReadWriteAnonymized);
-        Assert.Equal(defaults.Databases.ReadOnly, templateOptions.Databases.ReadOnly);
-        Assert.Equal(defaults.Databases.ReadOnlyAnonymized, templateOptions.Databases.ReadOnlyAnonymized);
-        Assert.Equal(defaults.Databases.SchemaOnly, templateOptions.Databases.SchemaOnly);
+        foreach (AccessLevel level in LevelLogins.Levels)
+        {
+            Assert.False(templateOptions.Logins.Get(level)!.IsConfigured, $"The template must not configure the {level} login.");
+        }
+
+        Assert.Equal(defaults.Discovery.CacheTtlSeconds, templateOptions.Discovery.CacheTtlSeconds);
         Assert.True(templateOptions.Servers.ContainsKey("primary"));
         var primary = templateOptions.Servers["primary"];
         Assert.Equal(string.Empty, primary.Server);
-        Assert.Null(primary.UserId);
-        Assert.Null(primary.Password);
-        Assert.False(primary.IntegratedSecurity);
+        Assert.Equal(NamedServerOptions.DefaultExcludedDatabases, primary.EffectiveExcludedDatabases);
+        foreach (AccessLevel level in LevelLogins.Levels)
+        {
+            Assert.False(primary.Logins.Get(level)!.IsConfigured, $"The template must not configure a {level} login override.");
+            Assert.True(primary.Logins.Get(level)!.Enabled, $"The empty {level} entry must inherit, not disable.");
+        }
+
+        Assert.False(primary.MetadataProvider.Enabled);
         Assert.False(primary.TrustServerCertificate);
         Assert.False(primary.MetadataProvider.TrustServerCertificate);
         Assert.False(primary.AnonymizationRules.TrustServerCertificate);
@@ -88,15 +111,19 @@ public sealed class SqlToAiOptionsTests
         Assert.Equal(defaults.ExplainQuery.MaxDepth, templateOptions.ExplainQuery.MaxDepth);
         Assert.Equal(defaults.ExplainQuery.MaxResponseBytes, templateOptions.ExplainQuery.MaxResponseBytes);
 
-        var safeAccess = new AccessLevelProvider(Options.Create(templateOptions));
-        Assert.Equal(AccessLevel.None,
-            await safeAccess.GetTargetAccessLevelAsync(new DatabaseTargetContext("primary", "DemoDB"), TestContext.Current.CancellationToken));
-        Assert.Equal("Agent", demoServer.UserId);
-        Assert.Equal("Agent!", demoServer.Password);
-        Assert.Contains("test/DemoDB", demoOptions.Databases.ReadWrite);
-        Assert.Equal(AccessLevel.ReadWrite,
-            await new AccessLevelProvider(Options.Create(demoOptions))
-                .GetTargetAccessLevelAsync(new DatabaseTargetContext("test", "DemoDB"), TestContext.Current.CancellationToken));
+        var safeAccess = await RealAccessLevels(templateOptions)
+            .GetTargetAccessLevelAsync(new DatabaseTargetContext("primary", "DemoDB"), TestContext.Current.CancellationToken);
+        Assert.True(safeAccess.IsSuccess);
+        Assert.Equal(AccessLevel.None, safeAccess.Value);
+
+        EffectiveLogin readWrite = LevelLogins.Resolve(demoOptions, "test", demoServer, AccessLevel.ReadWrite)!;
+        Assert.Equal("Agent", readWrite.Login.UserId);
+        Assert.Equal("Agent!", readWrite.Login.Password);
+        Assert.False(readWrite.Login.IntegratedSecurity);
+        foreach (AccessLevel level in LevelLogins.Levels.Where(level => level != AccessLevel.ReadWrite))
+        {
+            Assert.Null(LevelLogins.Resolve(demoOptions, "test", demoServer, level));
+        }
     }
 
     [Fact]
@@ -108,7 +135,8 @@ public sealed class SqlToAiOptionsTests
         var options = new SqlToAiOptions();
         configuration.Bind(options);
 
-        Assert.Empty(options.Databases.ReadWrite);
+        Assert.False(options.Logins.ReadWrite.IsConfigured);
+        Assert.Equal(60, options.Discovery.CacheTtlSeconds);
         Assert.True(options.Logging.AppLog.Enabled);
         Assert.True(options.Logging.ErrorLog.Enabled);
     }
@@ -119,11 +147,22 @@ public sealed class SqlToAiOptionsTests
         // Arrange
         var appSettingsJson = """
         {
+          "Logins": {
+            "ReadOnly": { "UserId": "global-reader", "Password": "global-secret" },
+            "ReadWrite": { "IntegratedSecurity": true }
+          },
+          "Discovery": {
+            "CacheTtlSeconds": 100
+          },
           "Servers": {
             "my-server": {
               "Server": "localhost",
-              "IntegratedSecurity": true,
               "TrustServerCertificate": true,
+              "ExcludedDatabases": ["Archive*"],
+              "Logins": {
+                "ReadOnly": { "Enabled": false },
+                "ReadWrite": { "UserId": "server-writer", "Password": "server-secret" }
+              },
               "MetadataProvider": {
                 "TrustServerCertificate": false
               },
@@ -131,12 +170,6 @@ public sealed class SqlToAiOptionsTests
                 "TrustServerCertificate": true
               }
             }
-          },
-          "Databases": {
-            "ReadWrite": ["my-server/DemoDB"],
-            "ReadWriteAnonymized": ["my-server/CustomerDB"],
-            "ReadOnly": ["my-server/ArchiveDB"],
-            "CacheTtlSeconds": 100
           },
           "Anonymizer": {
             "Enabled": true,
@@ -170,18 +203,19 @@ public sealed class SqlToAiOptionsTests
         Assert.True(options.Servers.ContainsKey("my-server"));
         var server = options.Servers["my-server"];
         Assert.Equal("localhost", server.Server);
-        Assert.True(server.IntegratedSecurity);
         Assert.True(server.TrustServerCertificate);
         Assert.False(server.MetadataProvider.TrustServerCertificate);
         Assert.True(server.AnonymizationRules.TrustServerCertificate);
+        Assert.Equal(["Archive*"], server.EffectiveExcludedDatabases);
+        Assert.Equal(100, options.Discovery.CacheTtlSeconds);
 
-        var rw = Assert.Single(options.Databases.ReadWrite);
-        Assert.Equal("my-server/DemoDB", rw);
-        var rwAnon = Assert.Single(options.Databases.ReadWriteAnonymized);
-        Assert.Equal("my-server/CustomerDB", rwAnon);
-        var ro = Assert.Single(options.Databases.ReadOnly);
-        Assert.Equal("my-server/ArchiveDB", ro);
-        Assert.Equal(100, options.Databases.CacheTtlSeconds);
+        Assert.Null(LevelLogins.Resolve(options, "my-server", server, AccessLevel.ReadOnly));
+        EffectiveLogin readWrite = LevelLogins.Resolve(options, "my-server", server, AccessLevel.ReadWrite)!;
+        Assert.Equal("server-writer", readWrite.Login.UserId);
+        Assert.Equal("SqlToAi:Servers:my-server:Logins:ReadWrite", readWrite.SettingsPath);
+        Assert.True(options.Logins.ReadWrite.IntegratedSecurity);
+        Assert.Equal("global-reader", options.Logins.ReadOnly.UserId);
+        Assert.Null(LevelLogins.Resolve(options, "my-server", server, AccessLevel.SchemaOnly));
 
         Assert.True(options.Anonymizer.Enabled);
         Assert.Equal("Hash", options.Anonymizer.DefaultMode);
@@ -286,15 +320,14 @@ public sealed class SqlToAiOptionsTests
                 Server = "%TEST_ENV_VAR_SERVER%\\MSSQLSERVER"
             };
             options.Servers["primary"] = server;
-            options.Databases.ReadWrite = new List<string> { "primary/%TEST_ENV_VAR_DB%_RW" };
+            server.MetadataProvider.Database = "%TEST_ENV_VAR_DB%_Meta";
 
             // Act
             ConfigurationResolver.Resolve(options);
 
             // Assert
             Assert.Equal("EnvServerName\\MSSQLSERVER", server.Server);
-            var rw = Assert.Single(options.Databases.ReadWrite);
-            Assert.Equal("primary/EnvDbName_RW", rw);
+            Assert.Equal("EnvDbName_Meta", server.MetadataProvider.Database);
         }
         finally
         {

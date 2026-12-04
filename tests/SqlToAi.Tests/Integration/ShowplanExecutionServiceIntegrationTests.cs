@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using SqlToAi.Database;
 using SqlToAi.Domain;
+using SqlToAi.Tests.TestSupport;
 using Xunit;
 
 namespace SqlToAi.Tests.Integration;
@@ -10,13 +11,13 @@ namespace SqlToAi.Tests.Integration;
 [Collection(SqlServerCollectionFixture.Name)]
 public sealed class ShowplanExecutionServiceIntegrationTests
 {
+    private static readonly DatabaseTargetContext Target = new(TestTargets.ServerAlias, TestConstants.DatabaseName);
+
     private readonly SqlServerFixture _fx;
-    private readonly string _target;
 
     public ShowplanExecutionServiceIntegrationTests(SqlServerFixture fx)
     {
         _fx = fx;
-        _target = TestConstants.QualifiedDatabaseName;
     }
 
     [Fact]
@@ -25,7 +26,8 @@ public sealed class ShowplanExecutionServiceIntegrationTests
         var query = "DECLARE @name nvarchar(50) = 'DemoProject'; SELECT ProjectName, Mandant FROM dbo.FakeProjects WHERE ProjectName = @name";
 
         var result = await _fx.ShowplanExecutionService.ExecuteShowplanAsync(
-            _target,
+            Target,
+            AccessLevel.ReadWrite,
             query,
             null,
             TestContext.Current.CancellationToken);
@@ -45,7 +47,8 @@ public sealed class ShowplanExecutionServiceIntegrationTests
         var query = "SELECT ProjectName, 1 / (CASE WHEN Mandant >= 0 THEN 0 ELSE 1 END) AS RuntimeBomb FROM dbo.FakeProjects";
 
         var result = await _fx.ShowplanExecutionService.ExecuteShowplanAsync(
-            _target,
+            Target,
+            AccessLevel.ReadWrite,
             query,
             null,
             TestContext.Current.CancellationToken);

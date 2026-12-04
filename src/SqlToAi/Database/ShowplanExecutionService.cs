@@ -20,7 +20,6 @@ public sealed class ShowplanExecutionService : IShowplanExecutionService
 {
     private readonly IDatabaseConnectionFactory _connectionFactory;
     private readonly SqlToAiOptions _options;
-    private readonly DatabaseTargetResolver _targets;
     private readonly ILogger<ShowplanExecutionService> _logger;
 
     public ShowplanExecutionService(
@@ -31,33 +30,12 @@ public sealed class ShowplanExecutionService : IShowplanExecutionService
         _connectionFactory = connectionFactory ?? throw new ArgumentNullException(nameof(connectionFactory));
         ArgumentNullException.ThrowIfNull(options);
         _options = options.Value;
-        _targets = new DatabaseTargetResolver(_options);
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-    }
-
-    public Task<Result<string>> ExecuteShowplanAsync(
-        string databaseName,
-        string query,
-        object? parameters = null,
-        CancellationToken cancellationToken = default)
-    {
-        if (string.IsNullOrWhiteSpace(databaseName))
-        {
-            return Task.FromResult(Result<string>.Failure(
-                SqlToAiError.InvalidParameters("database name must not be empty.")));
-        }
-
-        var targetResult = _targets.Resolve(databaseName);
-        if (targetResult.IsFailure)
-        {
-            return Task.FromResult(Result<string>.Failure(targetResult.Error));
-        }
-
-        return ExecuteShowplanAsync(targetResult.Value, query, parameters, cancellationToken);
     }
 
     public async Task<Result<string>> ExecuteShowplanAsync(
         DatabaseTargetContext target,
+        AccessLevel accessLevel,
         string query,
         object? parameters = null,
         CancellationToken cancellationToken = default)
@@ -77,8 +55,8 @@ public sealed class ShowplanExecutionService : IShowplanExecutionService
 
         try
         {
-            connection = _connectionFactory.CreateTargetConnection(target, pooling: false);
-            await PrimaryConnection.OpenTargetAsync(connection, target, cancellationToken).ConfigureAwait(false);
+            connection = _connectionFactory.CreateTargetConnection(target, accessLevel, pooling: false);
+            await PrimaryConnection.OpenTargetAsync(connection, target, accessLevel, cancellationToken).ConfigureAwait(false);
 
             // Batch 1: SET SHOWPLAN_XML ON
             await using (var onCmd = connection.CreateCommand())

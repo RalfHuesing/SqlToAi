@@ -23,12 +23,20 @@ Query services share `QuerySafetyValidator`. It combines database policy, access
 The named-server architecture resolves `alias/database` through
 `DatabaseTargetResolver` into an immutable `DatabaseTargetContext`. The factory's
 `CreateTargetConnection` uses that alias's endpoint and the exact raw database as
-InitialCatalog. `IsTargetAllowed`, `GetTargetAccessLevelAsync` and the validator's
+InitialCatalog, with the login of an explicit `AccessLevel`; a level without a
+configured login is an error and no other login is substituted.
+`GetTargetAccessLevelAsync` and the validator's
 `ValidateTargetQuerySafetyAsync` / `ValidateTargetBatchSafetyAsync` evaluate the
-same context; successful safety results retain it in `Target`. These paths use
-qualified global grants, server-local raw-name exclusions and default deny.
-`CreateCatalogConnection` separately requires a configured alias and may use the
-login's default database for discovery. `PrimaryConnection.OpenTargetAsync` and
+same context; successful safety results retain it in `Target` together with the
+level. `IDatabaseAccessCatalog` (`DatabaseAccessCatalog`) answers which databases
+each configured level login reaches: it asks SQL Server once per server alias
+(`HAS_DBACCESS`, through `CreateCatalogConnection(alias, level)`), caches one
+snapshot per alias and combines the answers with `TargetAccessPolicy` and the
+server-local raw-name exclusions; everything else is default deny. A service
+resolves the level once per operation and passes it to the guards, the
+anonymization decision, the metadata and rule providers and the connection
+factory. `CreateCatalogConnection` uses the login of the given level without an
+initial catalog. `PrimaryConnection.OpenTargetAsync` and
 `OpenCatalogAsync` retain safe diagnostics identifying `SqlToAi:Servers:<alias>`.
 Schema export resolves its target once at the export entry, including an empty
 catalog. Context overloads on `ISchemaService` carry that same instance through
@@ -37,7 +45,7 @@ section. Direct string-based schema APIs resolve and delegate to those same
 implementations. Policy checks remain in the context-based operations before SQL.
 Optimization benchmarks likewise resolve once and pass the identical context to
 comparison and both measurements; their direct string APIs share the same cores.
-Environment context (`IEnvironmentService`) resolves its target once, verifies
+Environment context (`IEnvironmentService`) resolves its target and level once, verifies
 `SchemaOnly` minimum access, and retrieves server and database properties via a
 fixed diagnostic query without caller input.
 The safety validator accepts resolved contexts only and does not parse targets.
@@ -62,7 +70,7 @@ obsolete single-server contracts and fallback behaviors have been completely rem
 
 ## Lifetimes and state
 
-Application services and the token vault are registered as singletons. Query calls create connections and transactions for their work. Access levels come from bound in-memory lists; central anonymization rules have their own TTL cache. Caches register as `IRefreshableCache`; `sql_refresh` clears all of them through `ICacheRefreshService`. Token mappings exist for the server process lifetime and are lost on restart. Configuration changes require a restart.
+Application services and the token vault are registered as singletons. Query calls create connections and transactions for their work. Access levels come from the discovery snapshot of `DatabaseAccessCatalog` (one per server alias, `Discovery.CacheTtlSeconds`); central anonymization rules have their own TTL cache. Both register as `IRefreshableCache`; `sql_refresh` clears all of them through `ICacheRefreshService`. Token mappings exist for the server process lifetime and are lost on restart. Configuration changes require a restart.
 
 Schema discovery returns primary metadata first, with foreign keys, indexes and constraints available through separate tools. Metadata descriptions come from extended properties or configured SQL queries. String result masking is part of query execution, rather than a general middleware applied to all tool output.
 

@@ -98,7 +98,7 @@ public sealed class ComposedProviderIsolationTests
     public async Task SameAddress_ExcludedOwnerDoesNotBlockOtherOwnersGrant()
     {
         var configuration = ComposedTargetFixture.CreateConfiguration(sameEndpoint: true);
-        configuration.Servers["ALPHA"].ExcludedDatabases.Add("SharedDb");
+        configuration.Servers["ALPHA"].ExcludedDatabases = ["SharedDb"];
         var fixture = new ComposedTargetFixture(configuration);
         var denied = await fixture.Query.ExecuteQueryAsync("alpha/SharedDb", ComposedTargetFixture.DataQuery, null, Token);
         Assert.True(denied.IsFailure);
@@ -116,8 +116,9 @@ public sealed class ComposedProviderIsolationTests
     {
         var configuration = ComposedTargetFixture.CreateConfiguration(sameEndpoint: true);
         configuration.Databases.ReadOnlyAnonymized.Add("alpha/ExcludedDb");
-        configuration.Servers["ALPHA"].ExcludedDatabases.Add("Excluded*");
+        configuration.Servers["ALPHA"].ExcludedDatabases = ["Excluded*"];
         configuration.Databases.SchemaOnly.Add("alpha/SchemaDb");
+        configuration.Servers["ALPHA"].Logins.SchemaOnly.IntegratedSecurity = true;
         var fixture = new ComposedTargetFixture(configuration);
         var result = await fixture.Query.ExecuteQueryAsync(target, ComposedTargetFixture.DataQuery, null, Token);
         Assert.True(result.IsFailure);
@@ -166,9 +167,10 @@ public sealed class ComposedProviderIsolationTests
             var actual = observation.Settings;
             Assert.Equal(expected.Server, actual.DataSource);
             Assert.Equal(observation.Target?.DatabaseName ?? "", actual.InitialCatalog);
-            Assert.Equal(expected.IntegratedSecurity, actual.IntegratedSecurity);
-            Assert.Equal(expected.IntegratedSecurity ? "" : expected.UserId, actual.UserID);
-            Assert.Equal(expected.IntegratedSecurity ? "" : expected.Password, actual.Password);
+            var login = expected.Logins!.ReadOnlyAnonymized;
+            Assert.Equal(login.IntegratedSecurity, actual.IntegratedSecurity);
+            Assert.Equal(login.IntegratedSecurity ? "" : login.UserId, actual.UserID);
+            Assert.Equal(login.IntegratedSecurity ? "" : login.Password, actual.Password);
             Assert.Equal(expected.TrustServerCertificate, actual.TrustServerCertificate);
             Assert.Equal(expected.ConnectTimeoutSeconds, actual.ConnectTimeout);
             Assert.Equal(SqlConnectionEncryptOption.Mandatory, actual.Encrypt);

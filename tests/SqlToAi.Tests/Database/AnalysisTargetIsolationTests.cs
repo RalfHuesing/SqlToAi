@@ -22,7 +22,7 @@ public sealed class AnalysisTargetIsolationTests
         public List<DatabaseTargetContext> OpenedTargets { get; } = [];
         public int ConnectionCount { get; private set; }
 
-        public DbConnection CreateTargetConnection(DatabaseTargetContext target)
+        public DbConnection CreateTargetConnection(DatabaseTargetContext target, AccessLevel level, bool pooling = true)
         {
             ConnectionCount++;
             OpenedTargets.Add(target);
@@ -38,7 +38,7 @@ public sealed class AnalysisTargetIsolationTests
                     BeginTransaction: (conn, _) => new FakeDbTransaction(conn)));
         }
 
-        public Result<DbConnection> CreateCatalogConnection(string? serverAlias) => throw new NotSupportedException();
+        public Result<DbConnection> CreateCatalogConnection(string? serverAlias, AccessLevel level) => throw new NotSupportedException();
         public DbConnection CreateConnection(string? databaseName = null) => throw new NotSupportedException();
 
         private static FakeDbDataReader HandleReader(FakeDbCommand cmd)
@@ -70,16 +70,15 @@ public sealed class AnalysisTargetIsolationTests
 
         var bound = Options.Create(options);
         var factory = new TrackingAnalysisConnectionFactory();
-        var guard = new SecurityGuard(bound);
-        var accessProvider = new AccessLevelProvider(factory, bound, NullLogger<AccessLevelProvider>.Instance);
+        var accessProvider = TestAccess.Provider(options);
         var readOnlyGuard = new ReadOnlyGuard();
-        var safetyValidator = new QuerySafetyValidator(guard, accessProvider, readOnlyGuard);
+        var safetyValidator = new QuerySafetyValidator(accessProvider, readOnlyGuard);
         var dependencies = new QueryExecutionDependencies(factory, safetyValidator, bound);
 
         var perf = new PerformanceMeasurementService(dependencies, NullLogger<PerformanceMeasurementService>.Instance);
         var comp = new QueryComparisonService(dependencies, NullLogger<QueryComparisonService>.Instance);
         var bench = new OptimizationBenchmarkService(comp, perf, bound);
-        var idx = new IndexSuggestionService(factory, guard, accessProvider, bound, NullLogger<IndexSuggestionService>.Instance);
+        var idx = new IndexSuggestionService(factory, accessProvider, bound, NullLogger<IndexSuggestionService>.Instance);
 
         var services = new DatabaseAnalysisServices(perf, comp, bench, idx);
         return (services, factory);

@@ -63,7 +63,9 @@ public sealed class AnonymizationRuleProvider : IAnonymizationRuleProvider, IRef
     }
 
     /// <inheritdoc/>
-    public async Task<bool> IsExcludedAsync(DatabaseTargetContext target, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default)
+    public async Task<bool> IsExcludedAsync(
+        DatabaseTargetContext target, string schemaName, string tableName, string columnName,
+        CancellationToken cancellationToken = default, AccessLevel accessLevel = AccessLevel.None)
     {
         ArgumentNullException.ThrowIfNull(target);
         if (string.IsNullOrWhiteSpace(columnName))
@@ -103,7 +105,7 @@ public sealed class AnonymizationRuleProvider : IAnonymizationRuleProvider, IRef
         }
 
         Func<DbConnection> createConnection = () => SecondaryConnectionBuilder.CreateForOwner(
-            target, ownerServer, rules, SecondaryConnectionBuilder.AnonymizationRulesApplicationName, _connectionFactory, _dedicatedConnectionFactory);
+            target, accessLevel, ownerServer, rules, SecondaryConnectionBuilder.AnonymizationRulesApplicationName, _connectionFactory, _dedicatedConnectionFactory);
 
         IReadOnlyList<AnonymizationRule> activeRules = await _cache.GetOrLoadAsync(
             cacheKey,

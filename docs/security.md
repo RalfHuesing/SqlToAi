@@ -10,7 +10,7 @@ database names, raw logs, or unredacted query/result content in public reports.
 
 ## Database access
 
-Access lists use qualified target names (`<alias>/<database>`), compared case-insensitively. Unlisted databases resolve to `None`. Server-scoped `Servers.<alias>.ExcludedDatabases` glob patterns match the raw database name and override database grants. When a target occurs in several grant lists, the overlap rules below determine its effective level:
+SQL Server decides which databases SqlToAi can reach. Each access level has its own SQL login, configured globally under `SqlToAi:Logins.<level>` and overridable per server under `Servers.<alias>.Logins.<level>` (see [configuration.md](configuration.md#settings-reference)). SqlToAi never lists databases in its own settings; it asks each configured login which databases it can access (`HAS_DBACCESS`) and derives the effective level of a database from the answers. A level without a configured login grants nothing.
 
 | Level | Behavior |
 | --- | --- |
@@ -19,21 +19,30 @@ Access lists use qualified target names (`<alias>/<database>`), compared case-in
 | `ReadOnly` | Read queries with raw results |
 | `ReadWriteAnonymized` | Read/write query and script execution with string masking when the anonymizer is enabled |
 | `ReadWrite` | Query/script execution can persist changes |
-| `None` | Access blocked; default for unlisted databases |
+| `None` | Access blocked; default for every database that no configured login can access |
 
-When a target appears in multiple grant lists, the more restrictive matching
-level applies: `SchemaOnly` takes precedence, then `ReadOnlyAnonymized` (including
-a conflict between `ReadOnly` and `ReadWriteAnonymized`), then `ReadOnly`, then
-`ReadWriteAnonymized`, then `ReadWrite`. This preserves read-only and masking
-restrictions from overlapping grants.
+When several level logins can access the same database, the more restrictive level applies: `SchemaOnly` takes precedence, then `ReadOnlyAnonymized` (including a conflict between `ReadOnly` and `ReadWriteAnonymized`), then `ReadOnly`, then `ReadWriteAnonymized`, then `ReadWrite`. This preserves read-only and masking restrictions when one database is reachable through several logins. Grant each login only the databases its level is meant for.
 
-The shipped main template has empty access lists, so every database, including `DemoDB`, is denied until an administrator configures a level deliberately. The separate fictional DemoDB example explicitly grants `ReadWrite` to `test/DemoDB` for a local test database and is never loaded by the host automatically. Database discovery returns permitted databases only. Index suggestions, environment context (`sql_get_environment`), and estimated query plan diagnosis (`sql_explain_query`) also accept `SchemaOnly`, since they do not execute workload queries or return table rows.
+Every connection of an operation uses the login of the level that was resolved for its target, and the same level drives the query guards and the anonymization decision. No other login is ever substituted: a level without a configured login is an error, not a fallback to a broader login. Operations that run several checks (comparison, scripts) abort when the level changes between them.
+
+Discovery runs once per server alias and is cached for `Discovery.CacheTtlSeconds` (default 60 seconds). `sql_refresh` drops the cache immediately (see [tools.md](tools.md#cache-refresh)); restart the server after changing logins in the settings file. Discovery fails closed:
+
+- A level whose login cannot connect or query contributes no databases until it succeeds again. The failure is logged with the login's settings path and a safe failure category, never with credentials.
+- A database that a failed level could have restricted further is denied rather than granted at a broader level. A failed level that is less restrictive than the granted outcome cannot change it and does not deny.
+- Database listing and target resolution return an error only when every configured login of the server failed, so a connection problem is not reported as an empty server. Partial failures list what the working logins reach.
+- A snapshot that contains failures is cached for at most 10 seconds, so a transient failure heals without `sql_refresh`.
+
+Server-scoped `Servers.<alias>.ExcludedDatabases` glob patterns match the raw database name and override what the logins can reach. When the setting is absent, `master`, `model`, `msdb` and `tempdb` are excluded, because SQL Server grants them to every login through `guest`; a configured list replaces these defaults, so keep them in it. Names are compared case-insensitively.
+
+A login that is a member of the `sysadmin` server role can access every database whatever permissions were granted for its level. SqlToAi logs a warning with the login's settings path when it detects this; use dedicated logins with limited permissions.
+
+The shipped main template configures no logins, so every database is denied until an administrator configures at least one level deliberately. The separate fictional DemoDB example configures a `ReadWrite` login for the `test` server and is never loaded by the host automatically. Database discovery returns permitted databases only. Index suggestions, environment context (`sql_get_environment`), and estimated query plan diagnosis (`sql_explain_query`) also accept `SchemaOnly`, since they do not execute workload queries or return table rows. The `SchemaOnly` login needs `VIEW DEFINITION` and, for `sql_explain_query` and query validation, the matching `SHOWPLAN` or `SELECT` permissions; without them those calls fail at SQL Server.
 
 ## Query guards and transactions
 
 Service entries resolve qualified targets before safety validation. `QuerySafetyValidator` checks query text on that resolved context, rejects `USE` switches, verifies database access, applies access-level restrictions, invokes `ReadOnlyGuard` and enforces the single-statement boundary. The guard uses ScriptDom's `TSql150Parser`, AST fragments and token checks. It rejects mutating statements including DML, DDL, `EXEC` and `SELECT ... INTO`; it is not a regular-expression-only filter.
 
-Query execution and validation resolve one immutable target from the caller's qualified `alias/database` argument at the service entry. A malformed, unqualified or unknown target fails with `SQL-AI-0001` before any validation stage or connection; a validly formed target that the grants or the owning server's exclusions deny fails with `SQL-AI-0104` before any connection. The resolved context then drives the guard checks, the primary connection, central-rule lookups, token issuance/resolution and error/log labels, and the raw database name alone reaches SqlClient. Script execution (`sql_execute_file`) resolves the same qualified target exactly once at its service entry, including the empty-script case, and carries the identical immutable context through every preflight batch check, the connection and each batch execution; batches cannot change the selected target. The report's database field and error/log labels use the canonical qualified target.
+Query execution and validation resolve one immutable target from the caller's qualified `alias/database` argument at the service entry. A malformed, unqualified or unknown target fails with `SQL-AI-0001` before any validation stage or connection; a validly formed target that no configured login can access, or that the owning server's exclusions deny, fails with `SQL-AI-0104` before any target connection. The resolved context then drives the guard checks, the primary connection, central-rule lookups, token issuance/resolution and error/log labels, and the raw database name alone reaches SqlClient. Script execution (`sql_execute_file`) resolves the same qualified target exactly once at its service entry, including the empty-script case, and carries the identical immutable context through every preflight batch check, the connection and each batch execution; batches cannot change the selected target. The report's database field and error/log labels use the canonical qualified target.
 
 Schema exports resolve one target at their entry, including empty exports, and
 reuse it for discovery, selected objects, trigger definitions and all rendered
@@ -123,11 +132,11 @@ Direct catalog queries through `sql_execute_query` or `sql_execute_file` use the
 
 The [rule table script](../sql-scripts/03_anonymization_rules.sql) defines database, table and column patterns, `Anonymize`, `IsActive` and `Comment`. An optional `SchemaPattern` extends matching to schemas; older tables without it use `%`. Patterns use SQL-LIKE-style `%` and `_`. Only active rules participate. `Anonymize=0` exposes a matching column; `1` keeps it protected. Without a match, strings remain protected. Missing or unavailable rule tables produce an empty rule set, retaining default masking.
 
-Specificity ranks exact text above partial wildcards above `%` in each of the four dimensions. A rule dominates another only if it is at least as specific in every dimension and more specific in one. Among remaining incomparable rules, protective rules (`Anonymize=1`) win over permissive rules; a weighted score breaks remaining ties. Database specificity alone therefore cannot override a conflicting exact-column protection rule. For example, `(%, %, FakeConsultants, %, 0)` opens a table while `(%, %, FakeConsultants, FullName, 1)` keeps that column protected. Rules are cached for `AnonymizationRules.CacheTtlSeconds` (default 30 seconds) using the connection in [configuration.md](configuration.md). Rule table changes therefore apply within that TTL; `sql_refresh` drops the cached rules immediately, for all servers or one alias, so the next query reloads them (see [tools.md](tools.md#cache-refresh)). A failed load, including failure to inspect whether the optional `SchemaPattern` column exists, is cached as an empty rule set for the same TTL; it keeps default masking active. A successfully confirmed older table without that column still uses schema-agnostic rules. Requested cancellation propagates without caching a fallback rule set, so the next request can load the rules again. Rule caches are partitioned by policy owner (canonical server alias) and effective source (endpoint, physical source database including the per-target fallback, and the rules table), so owners never borrow foreign cached exemptions. Rule database patterns match the raw target database name inside that owner's context. Metadata and rule-provider failures are logged with the affected `SqlToAi:Servers:<alias>:MetadataProvider` or `SqlToAi:Servers:<alias>:AnonymizationRules` path and a safe failure category, without exception payloads, credentials or raw connection strings. Missing metadata stays missing, and a dedicated endpoint failure does not retry through the primary server.
+Specificity ranks exact text above partial wildcards above `%` in each of the four dimensions. A rule dominates another only if it is at least as specific in every dimension and more specific in one. Among remaining incomparable rules, protective rules (`Anonymize=1`) win over permissive rules; a weighted score breaks remaining ties. Database specificity alone therefore cannot override a conflicting exact-column protection rule. For example, `(%, %, FakeConsultants, %, 0)` opens a table while `(%, %, FakeConsultants, FullName, 1)` keeps that column protected. Rules are cached for `AnonymizationRules.CacheTtlSeconds` (default 30 seconds) using the connection in [configuration.md](configuration.md). Rule table changes therefore apply within that TTL; `sql_refresh` drops the cached rules immediately, for all servers or one alias, so the next query reloads them (see [tools.md](tools.md#cache-refresh)). A failed load, including failure to inspect whether the optional `SchemaPattern` column exists, is cached as an empty rule set for the same TTL; it keeps default masking active. A successfully confirmed older table without that column still uses schema-agnostic rules. Requested cancellation propagates without caching a fallback rule set, so the next request can load the rules again. Rule caches are partitioned by policy owner (canonical server alias) and effective source (endpoint, physical source database including the per-target fallback, and the rules table), so owners never borrow foreign cached exemptions. Rule database patterns match the raw target database name inside that owner's context. Without a dedicated rule or metadata server, these lookups read the source database through the login of the access level of the current operation, so that login needs read access to the rule table, or the lookup fails and default masking stays active. Metadata and rule-provider failures are logged with the affected `SqlToAi:Servers:<alias>:MetadataProvider` or `SqlToAi:Servers:<alias>:AnonymizationRules` path and a safe failure category, without exception payloads, credentials or raw connection strings. Missing metadata stays missing, and a dedicated endpoint failure does not retry through the primary server.
 
 ## Primary connection failures
 
-Primary connection-open failures return `SQL-AI-0105` with a safe diagnostic identifying the affected `SqlToAi:Servers:<alias>` configuration section, including TLS/certificate validation and handshake failures. This also applies to schema discovery/export and index suggestions. Database discovery returns TLS failures and catalog-command timeouts instead of substituting the configured database list, whether the failure happens while opening the connection or reading `sys.databases`. TLS failures use `SQL-AI-0105`; query timeouts use `SQL-AI-0106` and do not imply a connection-timeout setting change. Other catalog-query failures retain the selected owner's filtered static-grant fallback. Requested cancellation propagates. Discovery errors and diagnostics identify the selected server's settings path without exposing raw provider details.
+Primary connection-open failures return `SQL-AI-0105` with a safe diagnostic identifying the affected `SqlToAi:Servers:<alias>` configuration section, including TLS/certificate validation and handshake failures. This also applies to schema discovery/export and index suggestions. Database discovery returns TLS failures and catalog-command timeouts when every configured login of the server failed, whether the failure happens while opening the connection or reading `sys.databases`; there is no static database list to fall back to. TLS failures use `SQL-AI-0105`; query timeouts use `SQL-AI-0106` and do not imply a connection-timeout setting change; other discovery failures name the failing login level and ask to check that it can query `sys.databases`. Partial failures are handled as described under [database access](#database-access). Requested cancellation propagates. Discovery errors and diagnostics identify the selected server's settings path without exposing raw provider details.
 
 The primary connection-open boundary discards raw provider messages and inner exceptions before service loggers receive the failure. Responses and connection-failure exception payloads therefore contain no credentials or full connection strings taken from those exceptions. Diagnostics direct the administrator to certificate trust, validity, name and transport configuration. There is no retry with encryption or certificate validation disabled. This protection is scoped to connection-open failures; ordinary SQL execution errors, query text and other logs retain the exposure limits below.
 
@@ -138,7 +147,7 @@ The primary connection-open boundary discards raw provider messages and inner ex
 - Numeric identifiers, dates, binary values and other non-string columns are not masked.
 - Schema/DDL text is raw. Comparison returns raw difference samples; benchmark results embed them. Plan warnings, SQL literals, errors, logs and metadata can contain sensitive information.
 - Deterministic masks and tokens reveal repeated values. Cleartext exposed elsewhere can be correlated with protected values. These mechanisms do not guarantee anonymity or PII removal.
-- Access lists check the requested database. They do not sandbox every cross-database reference, synonym, linked server or SQL Server object. Restrict the login accordingly.
+- The access check covers the requested database. It does not sandbox every cross-database reference, synonym, linked server or SQL Server object. Restrict each login accordingly.
 - SQL connections require encryption and validate the server certificate by default, including primary and dedicated metadata/rule endpoints. `Servers.<alias>.TrustServerCertificate`, `Servers.<alias>.MetadataProvider.TrustServerCertificate`, and `Servers.<alias>.AnonymizationRules.TrustServerCertificate` default to `false`. Setting one to `true` accepts the presented certificate without validating its identity for that endpoint while keeping encryption required; this is intended only as a deliberate local/self-signed development exception. A server exception does not apply to dedicated secondary servers. When a secondary server is omitted, its connection uses the primary factory and inherits the owning server's effective policy. Existing settings are not automatically migrated or rewritten, so settings that omit these options now validate certificates. The shipped main and demo profiles keep the exception off.
 - General local SQL integration tests explicitly load a separate test-only trust overlay for the existing self-signed instance. That fixture exception is not used by application configuration or the isolated TLS default-policy cases, and passing with it does not verify certificate identity validation.
 - Script execution reads local files available to the server process; URLs and UNC paths are rejected, but access is not restricted to one script directory.
@@ -148,14 +157,28 @@ The primary connection-open boundary discards raw provider messages and inner ex
 
 ## SQL Server permissions
 
-Grant only capabilities needed. For broad read access, these are examples rather than a requirement to grant everything:
+Create one SQL login per access level that you want to offer and give each login a user only in the databases that level is meant for. The permissions of the login are the access policy: a database a login has no user in is not reachable at that level. Grant only capabilities needed. These are examples rather than a requirement to grant everything:
 
 ```sql
+-- Once per server: the logins (use strong passwords and keep them out of version control)
+CREATE LOGIN [SqlToAiReadOnly] WITH PASSWORD = N'<strong password>', CHECK_POLICY = ON;
+CREATE LOGIN [SqlToAiReadWrite] WITH PASSWORD = N'<strong password>', CHECK_POLICY = ON;
+
+-- Once per database that the level should reach
 USE [TargetDatabase];
-ALTER ROLE [db_datareader] ADD MEMBER [SqlToAiUser];
-GRANT VIEW DEFINITION TO [SqlToAiUser];
-GRANT SHOWPLAN TO [SqlToAiUser];
+CREATE USER [SqlToAiReadOnly] FOR LOGIN [SqlToAiReadOnly];
+ALTER ROLE [db_datareader] ADD MEMBER [SqlToAiReadOnly];
+GRANT VIEW DEFINITION TO [SqlToAiReadOnly];
+GRANT SHOWPLAN TO [SqlToAiReadOnly];
+
+CREATE USER [SqlToAiReadWrite] FOR LOGIN [SqlToAiReadWrite];
+ALTER ROLE [db_datareader] ADD MEMBER [SqlToAiReadWrite];
+ALTER ROLE [db_datawriter] ADD MEMBER [SqlToAiReadWrite];
+GRANT VIEW DEFINITION TO [SqlToAiReadWrite];
+GRANT SHOWPLAN TO [SqlToAiReadWrite];
 ```
+
+Then map the logins to levels in the settings (`Logins.ReadOnly`, `Logins.ReadWrite`). The anonymized levels and `SchemaOnly` use their own logins in the same way; give `SchemaOnly` no `SELECT` on tables if it must not read data, which also means query validation and `sql_explain_query` need explicit grants at that level. The levels do not have to share a login, and a login must not be reused for levels with different restrictions, because the most restrictive reachable level wins.
 
 Object-specific `SELECT` grants can be narrower than `db_datareader`. `VIEW DEFINITION` makes module/trigger definitions visible. `SHOWPLAN` enables XML plan analysis; without it, performance tools can return IO/TIME metrics with a permission note.
 

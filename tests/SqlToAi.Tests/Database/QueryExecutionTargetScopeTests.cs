@@ -116,7 +116,6 @@ public sealed class QueryExecutionTargetScopeTests
         var service = new QueryExecutionService(
             factory,
             new QuerySafetyValidator(
-                new SecurityGuard(Options.Create(options)),
                 new GrantsAccessLevelProvider(options),
                 new ReadOnlyGuard()),
             new AnonymizationDependencies(anonymizer, null, resolver),
@@ -153,7 +152,6 @@ public sealed class QueryExecutionTargetScopeTests
         var service = new QueryValidationService(
             factory,
             new QuerySafetyValidator(
-                new SecurityGuard(Options.Create(options)),
                 new GrantsAccessLevelProvider(options),
                 new ReadOnlyGuard()),
             Options.Create(options),
@@ -207,7 +205,6 @@ public sealed class QueryExecutionTargetScopeTests
         return new QueryExecutionService(
             factory,
             new QuerySafetyValidator(
-                new SecurityGuard(Options.Create(options)),
                 new GrantsAccessLevelProvider(options),
                 new ReadOnlyGuard()),
             new AnonymizationDependencies(anonymizer, ruleProvider ?? new TargetRuleProvider(), resolver),

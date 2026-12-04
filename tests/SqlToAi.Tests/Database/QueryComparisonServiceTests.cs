@@ -189,14 +189,14 @@ public sealed class QueryComparisonServiceTests
     }
 
     [Fact]
-    public async Task CompareQueriesAsync_AccessLevelNone_ReturnsWriteOperationBlocked()
+    public async Task CompareQueriesAsync_AccessLevelNone_ReturnsSafetyCheckFailed()
     {
         var service = BuildService(accessLevel: AccessLevel.None);
         var result = await service.CompareQueriesAsync(
             new QueryComparisonArgs(TestConstants.QualifiedDatabaseName, "SELECT 1", "SELECT 2"),
             TestContext.Current.CancellationToken);
         Assert.True(result.IsFailure);
-        Assert.Equal(SqlToAiError.WriteOperationBlockedCode, result.Error.Code);
+        Assert.Equal(SqlToAiError.SafetyCheckFailedCode, result.Error.Code);
     }
 
     // ---- 2-Query-specific: Mutating / Multi-Statement in QueryA vs. QueryB ----
@@ -332,8 +332,8 @@ public sealed class QueryComparisonServiceTests
     private sealed class ComparisonConnectionFactory(
         bool hasDifferences = true, int failingDirection = 0, Exception? failure = null) : IDatabaseConnectionFactory
     {
-        public System.Data.Common.DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target) => CreateConnection(target.DatabaseName);
-        public SqlToAi.Domain.Result<System.Data.Common.DbConnection> CreateCatalogConnection(string? serverAlias) => throw new NotSupportedException();
+        public System.Data.Common.DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Domain.AccessLevel level, bool pooling = true) => CreateConnection(target.DatabaseName);
+        public SqlToAi.Domain.Result<System.Data.Common.DbConnection> CreateCatalogConnection(string? serverAlias, SqlToAi.Domain.AccessLevel level) => throw new NotSupportedException();
 
         public FakeDbConnection? Connection { get; private set; }
         public int DifferenceCalls { get; private set; }

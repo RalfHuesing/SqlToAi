@@ -158,8 +158,8 @@ internal sealed class ScriptExecutionService : IScriptExecutionService
         QuerySafetyCheckResult safety,
         CancellationToken cancellationToken)
     {
-        await using var connection = _connectionFactory.CreateTargetConnection(target);
-        await PrimaryConnection.OpenTargetAsync(connection, target, cancellationToken).ConfigureAwait(false);
+        await using var connection = _connectionFactory.CreateTargetConnection(target, safety.AccessLevel);
+        await PrimaryConnection.OpenTargetAsync(connection, target, safety.AccessLevel, cancellationToken).ConfigureAwait(false);
         var args = new QueryBatchExecutionArgs(
             connection,
             null,
@@ -168,7 +168,8 @@ internal sealed class ScriptExecutionService : IScriptExecutionService
             ResolveRowLimit(request.RequestedRowLimit),
             safety.AccessLevel.RequiresAnonymization(),
             request.Parameters,
-            target);
+            target,
+            safety.AccessLevel);
         var context = new ScriptTransactionContext(args, safety.IsWriteAllowed, false, 0);
         return await ExecuteBatchesAsync(batches, context, cancellationToken).ConfigureAwait(false);
     }
@@ -203,6 +204,16 @@ internal sealed class ScriptExecutionService : IScriptExecutionService
                 return new ScriptPreflightResult(null, index + 1, controlError);
             }
 
+            // Every batch runs on one connection, so all batches must be validated at the same level.
+            if (firstOutcome is not null && safetyResult.Value.AccessLevel != firstOutcome.AccessLevel)
+            {
+                return new ScriptPreflightResult(
+                    null,
+                    index + 1,
+                    SqlToAiError.SafetyCheckFailed(
+                        $"The access level of '{target.QualifiedName}' changed while the script was validated. Retry the request."));
+            }
+
             firstOutcome ??= safetyResult.Value;
         }
 
@@ -221,8 +232,8 @@ internal sealed class ScriptExecutionService : IScriptExecutionService
         QuerySafetyCheckResult safety,
         CancellationToken cancellationToken)
     {
-        await using var connection = _connectionFactory.CreateTargetConnection(target);
-        await PrimaryConnection.OpenTargetAsync(connection, target, cancellationToken).ConfigureAwait(false);
+        await using var connection = _connectionFactory.CreateTargetConnection(target, safety.AccessLevel);
+        await PrimaryConnection.OpenTargetAsync(connection, target, safety.AccessLevel, cancellationToken).ConfigureAwait(false);
         await using var transaction = await connection
             .BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken)
             .ConfigureAwait(false);
@@ -242,7 +253,8 @@ internal sealed class ScriptExecutionService : IScriptExecutionService
                 ResolveRowLimit(request.RequestedRowLimit),
                 safety.AccessLevel.RequiresAnonymization(),
                 request.Parameters,
-                target);
+                target,
+                safety.AccessLevel);
             var context = new ScriptTransactionContext(args, safety.IsWriteAllowed, true, baselineTranCount);
             outcome = await ExecuteBatchesAsync(batches, context, cancellationToken).ConfigureAwait(false);
             if (outcome.Error is not null)

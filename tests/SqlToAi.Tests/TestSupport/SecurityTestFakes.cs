@@ -3,24 +3,26 @@ using SqlToAi.Security;
 
 namespace SqlToAi.Tests.TestSupport;
 
-/// <summary>
-/// Test double for <see cref="ISecurityGuard"/> returning a fixed <c>allowed</c> result for every
-/// database target. Shared by multiple test classes that need a lightweight security double.
-/// </summary>
-internal sealed class FakeSecurityGuard(bool allowed) : ISecurityGuard
-{
-    public bool IsTargetAllowed(DatabaseTargetContext target) => allowed;
-}
-
-/// <summary>
-/// Test double for <see cref="IAccessLevelProvider"/> returning a fixed <see cref="AccessLevel"/>
-/// for every database target. Shared by multiple test classes that drive the guardrail pipeline
-/// through the security interfaces directly.
-/// </summary>
 internal sealed class FakeAccessLevelProvider(AccessLevel level) : IAccessLevelProvider
 {
-    public Task<AccessLevel> GetTargetAccessLevelAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default)
-        => Task.FromResult(level);
+    public AccessLevel Level => level;
+
+    public Task<Result<AccessLevel>> GetTargetAccessLevelAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result<AccessLevel>.Success(level));
+}
+
+internal sealed class FakeSecurityGuard(bool isAllowed)
+{
+    public bool IsAllowed { get; } = isAllowed;
+
+    public IAccessLevelProvider Apply(IAccessLevelProvider provider) =>
+        IsAllowed ? provider : new FakeAccessLevelProvider(AccessLevel.None);
+}
+
+internal sealed class FailingAccessLevelProvider(SqlToAiError error) : IAccessLevelProvider
+{
+    public Task<Result<AccessLevel>> GetTargetAccessLevelAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result<AccessLevel>.Failure(error));
 }
 
 /// <summary>

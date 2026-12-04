@@ -130,29 +130,24 @@ public sealed class ExplainQueryServiceIntegrationTests
         Assert.Equal("dbo", scanOrSeek.Object?.Schema);
     }
 
+    private static ExplainQueryService BuildService(SqlToAiOptions options)
+    {
+        var wrapper = Options.Create(options);
+        var factory = new SqlConnectionFactory(wrapper);
+        var catalog = new DatabaseAccessCatalog(factory, wrapper, NullLogger<DatabaseAccessCatalog>.Instance);
+        return new ExplainQueryService(
+            new ShowplanExecutionService(factory, wrapper, NullLogger<ShowplanExecutionService>.Instance),
+            new ShowplanXmlParser(wrapper),
+            new ExplainQueryStatementGuard(new ReadOnlyGuard()),
+            new AccessLevelProvider(catalog),
+            wrapper,
+            NullLogger<ExplainQueryService>.Instance);
+    }
+
     [Fact]
     public async Task ExplainQueryAsync_WorksWithSchemaOnlyAccess()
     {
-        var options = new SqlToAiOptions();
-        foreach (var (k, v) in _fx.Options.Servers)
-        {
-            options.Servers[k] = v;
-        }
-        options.Databases.SchemaOnly = [_target];
-        options.QueryExecution.CommandTimeoutSeconds = _fx.Options.QueryExecution.CommandTimeoutSeconds;
-
-        var optionsWrapper = Options.Create(options);
-        var guard = new SecurityGuard(optionsWrapper);
-        var accessProvider = new AccessLevelProvider(optionsWrapper);
-        var statementGuard = new ExplainQueryStatementGuard(guard, new ReadOnlyGuard());
-        var service = new ExplainQueryService(
-            _fx.ShowplanExecutionService,
-            _fx.ShowplanXmlParser,
-            statementGuard,
-            guard,
-            accessProvider,
-            optionsWrapper,
-            NullLogger<ExplainQueryService>.Instance);
+        var service = BuildService(_fx.CreateOptionsWithOnlyLoginFor(AccessLevel.SchemaOnly));
 
         const string query = "SELECT ProjectName FROM dbo.FakeProjects";
         var result = await service.ExplainQueryAsync(_target, query, null, TestContext.Current.CancellationToken);
@@ -165,27 +160,9 @@ public sealed class ExplainQueryServiceIntegrationTests
     [Fact]
     public async Task ExplainQueryAsync_TruncationOptions_SetsTruncatedFlag()
     {
-        var options = new SqlToAiOptions();
-        foreach (var (k, v) in _fx.Options.Servers)
-        {
-            options.Servers[k] = v;
-        }
-        options.Databases.ReadOnly = [_target];
+        var options = _fx.CreateOptionsWithOnlyLoginFor(AccessLevel.ReadOnly);
         options.ExplainQuery.MaxOperators = 1;
-
-        var optionsWrapper = Options.Create(options);
-        var guard = new SecurityGuard(optionsWrapper);
-        var accessProvider = new AccessLevelProvider(optionsWrapper);
-        var statementGuard = new ExplainQueryStatementGuard(guard, new ReadOnlyGuard());
-        var parser = new ShowplanXmlParser(optionsWrapper);
-        var service = new ExplainQueryService(
-            _fx.ShowplanExecutionService,
-            parser,
-            statementGuard,
-            guard,
-            accessProvider,
-            optionsWrapper,
-            NullLogger<ExplainQueryService>.Instance);
+        var service = BuildService(options);
 
         const string query = """
             SELECT p1.ProjectName, p1.Mandant, p2.Status
@@ -208,7 +185,7 @@ public sealed class ExplainQueryServiceIntegrationTests
     {
         var resolver = new DatabaseTargetResolver(_fx.Options);
         var targetContext = resolver.Resolve(_target).Value;
-        await using (var setupConn = _fx.ConnectionFactory.CreateTargetConnection(targetContext))
+        await using (var setupConn = _fx.ConnectionFactory.CreateTargetConnection(targetContext, AccessLevel.ReadWrite))
         {
             await setupConn.OpenAsync(TestContext.Current.CancellationToken);
             await using var cmd = setupConn.CreateCommand();
@@ -245,7 +222,7 @@ public sealed class ExplainQueryServiceIntegrationTests
         }
         finally
         {
-            await using var cleanupConn = _fx.ConnectionFactory.CreateTargetConnection(targetContext);
+            await using var cleanupConn = _fx.ConnectionFactory.CreateTargetConnection(targetContext, AccessLevel.ReadWrite);
             await cleanupConn.OpenAsync(CancellationToken.None);
             await using var cmd = cleanupConn.CreateCommand();
             cmd.CommandText = "UPDATE STATISTICS dbo.FakeProjects;";

@@ -3,15 +3,6 @@ using SqlToAi.Security;
 
 namespace SqlToAi.Domain;
 
-/// <summary>
-/// Matches text against simple glob-style patterns (<c>*</c> and <c>?</c>).
-/// Case-insensitive, single-pass Regex with a 200 ms timeout; on
-/// <see cref="RegexMatchTimeoutException"/> returns <c>false</c> (fail-closed).
-/// Lives in <c>SqlToAi.Domain</c> because the matcher is a generic string
-/// utility, used today by <c>SecurityGuard</c> (database whitelist) and
-/// previously by <c>Anonymizer</c> (column exclusion) — no anonymization- or
-/// security-specific semantics.
-/// </summary>
 internal static class GlobMatcher
 {
     private static readonly TimeSpan RegexTimeout = SecurityConstants.DefaultRegexTimeout;

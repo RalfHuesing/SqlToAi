@@ -24,7 +24,7 @@ public sealed class SchemaServiceTargetIsolationTests
         public List<string> ExecutedSql { get; } = [];
         public int ConnectionCount { get; private set; }
 
-        public DbConnection CreateTargetConnection(DatabaseTargetContext target)
+        public DbConnection CreateTargetConnection(DatabaseTargetContext target, AccessLevel level, bool pooling = true)
         {
             ConnectionCount++;
             OpenedTargets.Add(target);
@@ -33,7 +33,7 @@ public sealed class SchemaServiceTargetIsolationTests
                 ExecuteScalar: cmd => HandleScalar(cmd))));
         }
 
-        public Result<DbConnection> CreateCatalogConnection(string? serverAlias) => throw new NotSupportedException();
+        public Result<DbConnection> CreateCatalogConnection(string? serverAlias, AccessLevel level) => throw new NotSupportedException();
 
         public DbConnection CreateConnection(string? databaseName = null) => throw new NotSupportedException();
 
@@ -109,11 +109,11 @@ public sealed class SchemaServiceTargetIsolationTests
 
         var bound = Options.Create(options);
         var factory = new TrackingConnectionFactory();
-        var guard = new SecurityGuard(bound);
-        var accessProvider = new AccessLevelProvider(factory, bound, NullLogger<AccessLevelProvider>.Instance);
+        var catalog = TestAccess.Catalog(options);
+        var accessProvider = new AccessLevelProvider(catalog);
         var metadataProvider = new MetadataProvider(factory, bound, NullLogger<MetadataProvider>.Instance);
         var policy = new AlwaysAllowPolicyResolver();
-        var service = new SchemaService(factory, guard, accessProvider, metadataProvider, policy, bound, NullLogger<SchemaService>.Instance);
+        var service = new SchemaService(factory, accessProvider, catalog, metadataProvider, policy, bound, NullLogger<SchemaService>.Instance);
         return (service, factory);
     }
 

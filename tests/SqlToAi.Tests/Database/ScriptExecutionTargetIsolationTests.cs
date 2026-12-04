@@ -74,7 +74,7 @@ public sealed class ScriptExecutionTargetIsolationTests
     public async Task ExecuteAsync_RejectsServerExcludedTarget_BeforeSqlWork()
     {
         var (options, factory) = BuildIsolationEnvironment();
-        options.Servers[TestTargets.AlternateServerAlias].ExcludedDatabases.Add("Temp*");
+        options.Servers[TestTargets.AlternateServerAlias].ExcludedDatabases = ["Temp*"];
         var service = BuildScriptService(options, factory, out var executor);
 
         var report = await service.ExecuteAsync(
@@ -317,7 +317,6 @@ public sealed class ScriptExecutionTargetIsolationTests
 
     private static QuerySafetyValidator BuildSafetyValidator(SqlToAiOptions options) =>
         new(
-            new SecurityGuard(Options.Create(options)),
             new GrantsAccessLevelProvider(options),
             new ReadOnlyGuard());
 

@@ -52,6 +52,36 @@ public sealed class TtlCacheTests
     }
 
     [Fact]
+    public async Task GetOrLoadAsync_ShouldDeriveTheTtlFromTheLoadedValue()
+    {
+        var cache = new TtlCache<string, int>();
+        int loaderCalls = 0;
+        Func<CancellationToken, Task<int>> loader = _ => Task.FromResult(++loaderCalls);
+        // Odd values are provisional and expire immediately; even values live for a minute.
+        Func<int, TimeSpan> ttl = value => value % 2 == 1 ? TimeSpan.Zero : TimeSpan.FromMinutes(1);
+
+        int first = await cache.GetOrLoadAsync("key", loader, ttl, TestContext.Current.CancellationToken);
+        int second = await cache.GetOrLoadAsync("key", loader, ttl, TestContext.Current.CancellationToken);
+        int third = await cache.GetOrLoadAsync("key", loader, ttl, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, first);
+        Assert.Equal(2, second);
+        Assert.Equal(2, third);
+        Assert.Equal(2, loaderCalls);
+    }
+
+    [Fact]
+    public async Task GetOrLoadAsync_ShouldNotCacheAnything_WhenTheLoaderThrows()
+    {
+        var cache = new TtlCache<string, int>();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => cache.GetOrLoadAsync(
+            "key", _ => throw new InvalidOperationException("load failed"), TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken));
+
+        Assert.False(cache.TryGetValue("key", out _));
+    }
+
+    [Fact]
     public async Task GetOrLoadAsync_ShouldInvokeLoaderExactlyOnce_ForUnchangedTtl()
     {
         // Arrange — three consecutive lookups for the same key within a long TTL.

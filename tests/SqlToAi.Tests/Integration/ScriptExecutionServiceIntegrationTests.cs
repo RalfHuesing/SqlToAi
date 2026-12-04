@@ -152,7 +152,7 @@ public sealed class ScriptExecutionServiceIntegrationTests
         {
             string script = $"INSERT INTO dbo.FakeProjects (ProjectName, Mandant, Description, Status) VALUES (N'{marker}', 1, N'Step 008 read-only marker', N'Active')";
             SqlScriptFile scriptFile = ReadScript(scriptPath, script);
-            var service = BuildService(BuildReadOnlyValidator());
+            var service = BuildService(BuildReadOnlyValidator(), AccessLevel.ReadOnly);
 
             ScriptExecutionReport report = await service.ExecuteAsync(
                 new ScriptExecutionRequest(scriptFile, _databaseName),
@@ -181,7 +181,7 @@ public sealed class ScriptExecutionServiceIntegrationTests
         try
         {
             SqlScriptFile scriptFile = ReadScript(scriptPath, "SELECT TOP 1 Name, Email, Ausfuehrer FROM dbo.FakeContacts");
-            ScriptExecutionReport report = await BuildService(BuildAccessValidator(accessLevel)).ExecuteAsync(
+            ScriptExecutionReport report = await BuildService(BuildAccessValidator(accessLevel), accessLevel).ExecuteAsync(
                 new ScriptExecutionRequest(scriptFile, _databaseName),
                 TestContext.Current.CancellationToken);
             ScriptTransactionMode expectedMode = accessLevel == AccessLevel.ReadOnlyAnonymized
@@ -256,14 +256,28 @@ public sealed class ScriptExecutionServiceIntegrationTests
         }
     }
 
-    private ScriptExecutionService BuildService(IQuerySafetyValidator safetyValidator)
+    // A level forced by a fake provider needs a factory that holds a login for it.
+    private ScriptExecutionService BuildService(IQuerySafetyValidator safetyValidator, AccessLevel? forcedLevel = null)
     {
-        return new ScriptExecutionService(
-            _fixture.ConnectionFactory,
+        var options = Microsoft.Extensions.Options.Options.Create(_fixture.Options);
+        if (forcedLevel is null)
+        {
+            return new ScriptExecutionService(
+                _fixture.ConnectionFactory,
+                safetyValidator,
+                _fixture.QueryExecutionService,
+                options,
+                NullLogger<ScriptExecutionService>.Instance);
+        }
+
+        SqlConnectionFactory factory = _fixture.CreateFactoryWithLoginFor(forcedLevel.Value);
+        var executor = new QueryExecutionService(
+            factory,
             safetyValidator,
-            _fixture.QueryExecutionService,
-            Microsoft.Extensions.Options.Options.Create(_fixture.Options),
-            NullLogger<ScriptExecutionService>.Instance);
+            new AnonymizationDependencies(_fixture.Anonymizer, _fixture.AnonymizationRuleProvider, _fixture.QueryTokenResolver),
+            options,
+            NullLogger<QueryExecutionService>.Instance);
+        return new ScriptExecutionService(factory, safetyValidator, executor, options, NullLogger<ScriptExecutionService>.Instance);
     }
 
     private QuerySafetyValidator BuildReadOnlyValidator() => BuildAccessValidator(AccessLevel.ReadOnly);
@@ -271,7 +285,6 @@ public sealed class ScriptExecutionServiceIntegrationTests
     private QuerySafetyValidator BuildAccessValidator(AccessLevel accessLevel)
     {
         return new QuerySafetyValidator(
-            _fixture.SecurityGuard,
             new FakeAccessLevelProvider(accessLevel),
             _fixture.ReadOnlyGuard);
     }
@@ -286,7 +299,7 @@ public sealed class ScriptExecutionServiceIntegrationTests
 
     private async Task<long> CountMarkerAsync(string marker)
     {
-        await using var connection = _fixture.ConnectionFactory.CreateTargetConnection(new SqlToAi.Domain.DatabaseTargetContext("test", TestConstants.DatabaseName));
+        await using var connection = _fixture.ConnectionFactory.CreateTargetConnection(new SqlToAi.Domain.DatabaseTargetContext("test", TestConstants.DatabaseName), AccessLevel.ReadWrite);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
         return await DatabaseCommandExecutor.QueryFirstOrDefaultAsync(connection,
             "SELECT COUNT(*) FROM dbo.FakeProjects WHERE ProjectName = @Marker",
@@ -296,7 +309,7 @@ public sealed class ScriptExecutionServiceIntegrationTests
 
     private async Task DeleteMarkerAsync(string marker)
     {
-        await using var connection = _fixture.ConnectionFactory.CreateTargetConnection(new SqlToAi.Domain.DatabaseTargetContext("test", TestConstants.DatabaseName));
+        await using var connection = _fixture.ConnectionFactory.CreateTargetConnection(new SqlToAi.Domain.DatabaseTargetContext("test", TestConstants.DatabaseName), AccessLevel.ReadWrite);
         await connection.OpenAsync(CancellationToken.None);
         await using var command = connection.CreateCommand();
         command.CommandText = "DELETE FROM dbo.FakeProjects WHERE ProjectName = @Marker";

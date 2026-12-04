@@ -61,11 +61,11 @@ public sealed class TlsConnectionIntegrationTests(ITestOutputHelper output)
         var target = new DatabaseTargetContext("test", database);
         await using DbConnection connection = path switch
         {
-            "Primary" => factory.CreateTargetConnection(target),
+            "Primary" => factory.CreateTargetConnection(target, AccessLevel.ReadWrite),
             "Metadata" => SecondaryConnectionBuilder.CreateForOwner(
-                target, options.Servers["test"], options.Servers["test"].MetadataProvider, SecondaryConnectionBuilder.MetadataApplicationName, factory),
+                target, AccessLevel.ReadWrite, options.Servers["test"], options.Servers["test"].MetadataProvider, SecondaryConnectionBuilder.MetadataApplicationName, factory),
             _ => SecondaryConnectionBuilder.CreateForOwner(
-                target, options.Servers["test"], options.Servers["test"].AnonymizationRules, SecondaryConnectionBuilder.AnonymizationRulesApplicationName, factory)
+                target, AccessLevel.ReadWrite, options.Servers["test"], options.Servers["test"].AnonymizationRules, SecondaryConnectionBuilder.AnonymizationRulesApplicationName, factory)
         };
 
         if (rejected)
@@ -117,26 +117,28 @@ public sealed class TlsConnectionIntegrationTests(ITestOutputHelper output)
     public async Task PrimaryDefault_RealCertificateFailureReachesServiceError(string endpoint)
     {
         var (options, database) = LoadEndpoint(endpoint);
-        options.Databases.ReadWrite = [$"test/{database}"];
         var wrapped = Options.Create(options);
         var factory = new CountingFactory(new SqlConnectionFactory(wrapped));
-        var accessLog = new TestLogger<AccessLevelProvider>();
+        var accessLog = new TestLogger<DatabaseAccessCatalog>();
         var serviceLog = new TestLogger<QueryValidationService>();
-        var safety = new QuerySafetyValidator(new SecurityGuard(wrapped),
-            new AccessLevelProvider(factory, wrapped, accessLog), new ReadOnlyGuard());
+        var safety = new QuerySafetyValidator(
+            new AccessLevelProvider(new DatabaseAccessCatalog(factory, wrapped, accessLog)), new ReadOnlyGuard());
         var service = new QueryValidationService(factory, safety, wrapped, serviceLog);
         var result = await service.ValidateQueryAsync($"test/{database}", "SELECT 1", TestContext.Current.CancellationToken);
         Assert.True(result.IsFailure);
         Assert.Equal("SQL-AI-0105", result.Error.Code);
-        Assert.Contains("SqlServer", result.Error.Message);
+        Assert.Contains("SqlToAi:Servers:test", result.Error.Message);
         Assert.Contains("TLS/certificate", result.Error.Message);
         Assert.Equal(1, factory.Count);
-        Assert.NotEmpty(serviceLog.Entries);
-        Assert.All(serviceLog.Entries, entry =>
+        // The failing connection is the catalog's discovery connection; neither log may expose credentials.
+        Assert.All(accessLog.Entries.Concat(serviceLog.Entries), entry =>
         {
-            Assert.NotNull(entry.Exception);
-            Assert.Null(entry.Exception.InnerException);
-            Assert.DoesNotContain("Password=", entry.Exception.ToString(), StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Password=", entry.Message, StringComparison.OrdinalIgnoreCase);
+            if (entry.Exception is not null)
+            {
+                Assert.Null(entry.Exception.InnerException);
+                Assert.DoesNotContain("Password=", entry.Exception.ToString(), StringComparison.OrdinalIgnoreCase);
+            }
         });
         output.WriteLine($"{endpoint}/Primary: real validation service returned SQL-AI-0105; trust=false, no retry.");
     }
@@ -200,18 +202,20 @@ public sealed class TlsConnectionIntegrationTests(ITestOutputHelper output)
         primary.MetadataProvider.Enabled = true;
         primary.MetadataProvider.Server = dedicated ? primary.Server : string.Empty;
         primary.MetadataProvider.Database = database;
-        primary.MetadataProvider.IntegratedSecurity = primary.IntegratedSecurity;
-        primary.MetadataProvider.UserId = primary.UserId;
-        primary.MetadataProvider.Password = primary.Password;
+        // The profile's endpoint defines its credentials as the ReadWrite login.
+        LevelLoginOptions login = primary.Logins.ReadWrite;
+        primary.MetadataProvider.IntegratedSecurity = login.IntegratedSecurity;
+        primary.MetadataProvider.UserId = login.UserId;
+        primary.MetadataProvider.Password = login.Password;
         primary.MetadataProvider.TrustServerCertificate = trust;
         primary.MetadataProvider.CommandTimeoutSeconds = primary.ConnectTimeoutSeconds;
         primary.MetadataProvider.TableMetadataQuery = ObservationQuery;
         primary.AnonymizationRules.Enabled = true;
         primary.AnonymizationRules.Server = dedicated ? primary.Server : string.Empty;
         primary.AnonymizationRules.Database = database;
-        primary.AnonymizationRules.IntegratedSecurity = primary.IntegratedSecurity;
-        primary.AnonymizationRules.UserId = primary.UserId;
-        primary.AnonymizationRules.Password = primary.Password;
+        primary.AnonymizationRules.IntegratedSecurity = login.IntegratedSecurity;
+        primary.AnonymizationRules.UserId = login.UserId;
+        primary.AnonymizationRules.Password = login.Password;
         primary.AnonymizationRules.TrustServerCertificate = trust;
         primary.AnonymizationRules.CommandTimeoutSeconds = primary.ConnectTimeoutSeconds;
         // A missing fictional table tests successful optional loading without changing SQL objects.
@@ -237,16 +241,17 @@ public sealed class TlsConnectionIntegrationTests(ITestOutputHelper output)
 
     private sealed class CountingFactory(IDatabaseConnectionFactory inner) : IDatabaseConnectionFactory
     {
-        public System.Data.Common.DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target) =>
-            CreateTargetConnection(target, pooling: true);
-
-        public System.Data.Common.DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target, bool pooling)
+        public System.Data.Common.DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Domain.AccessLevel level, bool pooling = true)
         {
             Count++;
-            return inner.CreateTargetConnection(target, pooling);
+            return inner.CreateTargetConnection(target, level, pooling);
         }
 
-        public SqlToAi.Domain.Result<System.Data.Common.DbConnection> CreateCatalogConnection(string? serverAlias) => throw new NotSupportedException();
+        public SqlToAi.Domain.Result<System.Data.Common.DbConnection> CreateCatalogConnection(string? serverAlias, SqlToAi.Domain.AccessLevel level)
+        {
+            Count++;
+            return inner.CreateCatalogConnection(serverAlias, level);
+        }
 
         public int Count { get; private set; }
     }

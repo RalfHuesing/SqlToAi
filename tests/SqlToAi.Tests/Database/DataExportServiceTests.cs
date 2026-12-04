@@ -381,7 +381,7 @@ public sealed class DataExportServiceTests
         var securityGuard = new FakeSecurityGuard(isAllowed);
         var accessLevelProvider = new FakeAccessLevelProvider(accessLevel);
         var readOnlyGuard = new ReadOnlyGuard();
-        var querySafetyValidator = new QuerySafetyValidator(securityGuard, accessLevelProvider, readOnlyGuard);
+        var querySafetyValidator = new QuerySafetyValidator(securityGuard.Apply(accessLevelProvider), readOnlyGuard);
 
         anonymizer ??= new Anonymizer(Options.Create(options), new TokenVault());
         var anonymizationDeps = new AnonymizationDependencies(anonymizer, ruleProvider, tokenResolver);
@@ -402,7 +402,7 @@ public sealed class DataExportServiceTests
         public FakeDbConnection? LastConnection { get; private set; }
         public List<string> ExecutedCommands { get; } = [];
 
-        public DbConnection CreateTargetConnection(DatabaseTargetContext target)
+        public DbConnection CreateTargetConnection(DatabaseTargetContext target, AccessLevel level, bool pooling = true)
         {
             LastConnection = new FakeDbConnection(
                 conn => new FakeDbCommand(conn, new FakeDbCommandHandlers(
@@ -427,7 +427,7 @@ public sealed class DataExportServiceTests
 
         public DbConnection CreateConnection(string? databaseName) => throw new NotSupportedException();
         public DbConnection CreateConnection() => throw new NotSupportedException();
-        public Result<DbConnection> CreateCatalogConnection(string? serverAlias) => throw new NotSupportedException();
+        public Result<DbConnection> CreateCatalogConnection(string? serverAlias, AccessLevel level) => throw new NotSupportedException();
     }
 
     private sealed class CancellingDbDataReader(

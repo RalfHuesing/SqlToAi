@@ -42,19 +42,12 @@ public sealed class EnvironmentServiceIntegrationTests
     [Fact]
     public async Task GetEnvironmentAsync_WorksWithSchemaOnlyAccess()
     {
-        // Clone options with only SchemaOnly grant for the test target
-        var options = new SqlToAiOptions();
-        foreach (var (k, v) in _fx.Options.Servers)
-        {
-            options.Servers[k] = v;
-        }
-        options.Databases.SchemaOnly = [_target];
-        options.QueryExecution.CommandTimeoutSeconds = _fx.Options.QueryExecution.CommandTimeoutSeconds;
+        var options = _fx.CreateOptionsWithOnlyLoginFor(AccessLevel.SchemaOnly);
 
         var optionsWrapper = Options.Create(options);
-        var guard = new SecurityGuard(optionsWrapper);
-        var accessProvider = new AccessLevelProvider(optionsWrapper);
-        var service = new EnvironmentService(_fx.ConnectionFactory, guard, accessProvider, optionsWrapper, NullLogger<EnvironmentService>.Instance);
+        var factory = new SqlConnectionFactory(optionsWrapper);
+        var catalog = new DatabaseAccessCatalog(factory, optionsWrapper, NullLogger<DatabaseAccessCatalog>.Instance);
+        var service = new EnvironmentService(factory, new AccessLevelProvider(catalog), optionsWrapper, NullLogger<EnvironmentService>.Instance);
 
         var result = await service.GetEnvironmentAsync(_target, TestContext.Current.CancellationToken);
 

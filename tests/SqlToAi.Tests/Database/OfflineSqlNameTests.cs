@@ -143,7 +143,7 @@ public sealed class OfflineSqlNameTests
             fixture.FailQuery = false;
         }
         var denied = fixture.CreateService(false);
-        Assert.Equal(SqlToAiError.SafetyCheckFailed($"Database '{TestConstants.QualifiedDatabaseName}' is blocked by security policies (static whitelist)."), (await denied.GetExportSchemaIndexesAsync(TestConstants.QualifiedDatabaseName, context, Token)).Error);
+        Assert.Equal(SqlToAiError.SafetyCheckFailed($"Database '{TestConstants.QualifiedDatabaseName}' is blocked by security policies (AccessLevel: None)."), (await denied.GetExportSchemaIndexesAsync(TestConstants.QualifiedDatabaseName, context, Token)).Error);
         Assert.True((await denied.GetExportSchemaConstraintsAsync(TestConstants.QualifiedDatabaseName, context, Token)).IsFailure);
         Assert.True((await denied.GetExportRoutineParametersAsync(TestConstants.QualifiedDatabaseName, context, Token)).IsFailure);
         fixture.ObjectType = "P";

@@ -97,7 +97,7 @@ public sealed class EnvironmentToolSurfaceTests
     {
         var options = ComposedTargetFixture.CreateConfiguration();
         // Exclude alpha/SharedDb
-        options.Servers["ALPHA"].ExcludedDatabases.Add("SharedDb");
+        options.Servers["ALPHA"].ExcludedDatabases = ["SharedDb"];
         var fixture = new ComposedTargetFixture(options);
 
         var result = await InvokeRegisteredAsync(fixture.Dispatcher, new()
@@ -117,9 +117,9 @@ public sealed class EnvironmentToolSurfaceTests
         var options = new SqlToAiOptions();
         options.Servers["test"] = new NamedServerOptions
         {
-            Server = "test.invalid",
-            IntegratedSecurity = true
+            Server = "test.invalid"
         };
+        options.Servers["test"].Logins.SchemaOnly.IntegratedSecurity = true;
         options.Databases.SchemaOnly = ["test/SchemaOnlyDb"];
 
         var fixture = new ComposedTargetFixture(options);

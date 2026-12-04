@@ -57,14 +57,14 @@ public sealed class MetadataProvider : IMetadataProvider
     }
 
     /// <inheritdoc/>
-    public Task<string?> GetTableDescriptionAsync(DatabaseTargetContext target, SchemaObjectIdentity identity, CancellationToken cancellationToken = default)
-        => GetTableDescriptionCoreAsync(target, identity.QualifiedName, identity.ObjectName, cancellationToken);
+    public Task<string?> GetTableDescriptionAsync(DatabaseTargetContext target, SchemaObjectIdentity identity, CancellationToken cancellationToken = default, AccessLevel accessLevel = AccessLevel.None)
+        => GetTableDescriptionCoreAsync(target, accessLevel, identity.QualifiedName, identity.ObjectName, cancellationToken);
 
     /// <inheritdoc/>
-    public Task<string?> GetTableDescriptionAsync(DatabaseTargetContext target, string tableName, CancellationToken cancellationToken = default)
-        => GetTableDescriptionCoreAsync(target, tableName, null, cancellationToken);
+    public Task<string?> GetTableDescriptionAsync(DatabaseTargetContext target, string tableName, CancellationToken cancellationToken = default, AccessLevel accessLevel = AccessLevel.None)
+        => GetTableDescriptionCoreAsync(target, accessLevel, tableName, null, cancellationToken);
 
-    private async Task<string?> GetTableDescriptionCoreAsync(DatabaseTargetContext target, string tableName, string? resolvedName, CancellationToken cancellationToken)
+    private async Task<string?> GetTableDescriptionCoreAsync(DatabaseTargetContext target, AccessLevel accessLevel, string tableName, string? resolvedName, CancellationToken cancellationToken)
     {
         if (!TryGetOwnerOptions(target.ServerAlias, out NamedServerOptions? ownerServer, out MetadataProviderOptions? metadata))
         {
@@ -82,7 +82,7 @@ public sealed class MetadataProvider : IMetadataProvider
 
         try
         {
-            await using var connection = CreateOwnerConnection(target, ownerServer, metadata);
+            await using var connection = CreateOwnerConnection(target, accessLevel, ownerServer, metadata);
             await connection.OpenAsync(cancellationToken);
 
             string? description = await DatabaseCommandExecutor.QueryFirstOrDefaultAsync<string?>(
@@ -106,14 +106,14 @@ public sealed class MetadataProvider : IMetadataProvider
     }
 
     /// <inheritdoc/>
-    public Task<IReadOnlyDictionary<string, string>> GetColumnDescriptionsAsync(DatabaseTargetContext target, SchemaObjectIdentity identity, CancellationToken cancellationToken = default)
-        => GetColumnDescriptionsCoreAsync(target, identity.QualifiedName, identity.ObjectName, cancellationToken);
+    public Task<IReadOnlyDictionary<string, string>> GetColumnDescriptionsAsync(DatabaseTargetContext target, SchemaObjectIdentity identity, CancellationToken cancellationToken = default, AccessLevel accessLevel = AccessLevel.None)
+        => GetColumnDescriptionsCoreAsync(target, accessLevel, identity.QualifiedName, identity.ObjectName, cancellationToken);
 
     /// <inheritdoc/>
-    public Task<IReadOnlyDictionary<string, string>> GetColumnDescriptionsAsync(DatabaseTargetContext target, string tableName, CancellationToken cancellationToken = default)
-        => GetColumnDescriptionsCoreAsync(target, tableName, null, cancellationToken);
+    public Task<IReadOnlyDictionary<string, string>> GetColumnDescriptionsAsync(DatabaseTargetContext target, string tableName, CancellationToken cancellationToken = default, AccessLevel accessLevel = AccessLevel.None)
+        => GetColumnDescriptionsCoreAsync(target, accessLevel, tableName, null, cancellationToken);
 
-    private async Task<IReadOnlyDictionary<string, string>> GetColumnDescriptionsCoreAsync(DatabaseTargetContext target, string tableName, string? resolvedName, CancellationToken cancellationToken)
+    private async Task<IReadOnlyDictionary<string, string>> GetColumnDescriptionsCoreAsync(DatabaseTargetContext target, AccessLevel accessLevel, string tableName, string? resolvedName, CancellationToken cancellationToken)
     {
         var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -133,7 +133,7 @@ public sealed class MetadataProvider : IMetadataProvider
 
         try
         {
-            await using var connection = CreateOwnerConnection(target, ownerServer, metadata);
+            await using var connection = CreateOwnerConnection(target, accessLevel, ownerServer, metadata);
             await connection.OpenAsync(cancellationToken);
 
             var rows = await DatabaseCommandExecutor.QueryAsync<(string? ColumnName, string? Description)>(
@@ -205,7 +205,7 @@ public sealed class MetadataProvider : IMetadataProvider
 
     private DatabaseTargetResolver Targets() => _targets ??= new DatabaseTargetResolver(_options);
 
-    private DbConnection CreateOwnerConnection(DatabaseTargetContext target, NamedServerOptions ownerServer, MetadataProviderOptions metadata)
+    private DbConnection CreateOwnerConnection(DatabaseTargetContext target, AccessLevel accessLevel, NamedServerOptions ownerServer, MetadataProviderOptions metadata)
         => SecondaryConnectionBuilder.CreateForOwner(
-            target, ownerServer, metadata, SecondaryConnectionBuilder.MetadataApplicationName, _connectionFactory);
+            target, accessLevel, ownerServer, metadata, SecondaryConnectionBuilder.MetadataApplicationName, _connectionFactory);
 }

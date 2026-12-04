@@ -1,42 +1,35 @@
 using SqlToAi.Configuration;
-using SqlToAi.Database;
 using SqlToAi.Domain;
 
 namespace SqlToAi.Security;
 
-internal sealed class TargetAccessPolicy(SqlToAiOptions options)
+internal static class TargetAccessPolicy
 {
-    private readonly DatabaseTargetResolver _targets = new(options);
+    internal static bool IsExcluded(NamedServerOptions server, string databaseName) =>
+        server.EffectiveExcludedDatabases.Any(pattern => GlobMatcher.IsMatch(databaseName, pattern));
 
-    internal AccessLevel GetAccessLevel(DatabaseTargetContext target)
+    internal static AccessLevel Combine(IReadOnlyCollection<AccessLevel> levels)
     {
-        ArgumentNullException.ThrowIfNull(target);
-        if (!_targets.TryGetServerOptions(target.ServerAlias, out var server)
-            || server is null
-            || server.ExcludedDatabases.Any(pattern => GlobMatcher.IsMatch(target.DatabaseName, pattern)))
-        {
-            return AccessLevel.None;
-        }
-
-        // Evaluate the most restrictive list first; database characters are never trimmed.
-        if (Matches(options.Databases.SchemaOnly, target)) return AccessLevel.SchemaOnly;
-        if (Matches(options.Databases.ReadOnlyAnonymized, target)) return AccessLevel.ReadOnlyAnonymized;
-        bool readOnly = Matches(options.Databases.ReadOnly, target);
-        bool readWriteAnonymized = Matches(options.Databases.ReadWriteAnonymized, target);
-        // Keep both restrictions when grants disagree about writes and masking.
+        if (levels.Contains(AccessLevel.SchemaOnly)) return AccessLevel.SchemaOnly;
+        if (levels.Contains(AccessLevel.ReadOnlyAnonymized)) return AccessLevel.ReadOnlyAnonymized;
+        bool readOnly = levels.Contains(AccessLevel.ReadOnly);
+        bool readWriteAnonymized = levels.Contains(AccessLevel.ReadWriteAnonymized);
+        // Neither level alone keeps both restrictions, so the combination is read-only and anonymized.
         if (readOnly && readWriteAnonymized) return AccessLevel.ReadOnlyAnonymized;
         if (readOnly) return AccessLevel.ReadOnly;
         if (readWriteAnonymized) return AccessLevel.ReadWriteAnonymized;
-        if (Matches(options.Databases.ReadWrite, target)) return AccessLevel.ReadWrite;
-        return AccessLevel.None;
+        return levels.Contains(AccessLevel.ReadWrite) ? AccessLevel.ReadWrite : AccessLevel.None;
     }
 
-    private static bool Matches(IEnumerable<string> grants, DatabaseTargetContext target) =>
-        grants.Any(grant =>
+    // Fail closed: a level whose login could not be checked may be the more restrictive one.
+    internal static AccessLevel Combine(IReadOnlyCollection<AccessLevel> granted, IReadOnlyCollection<AccessLevel> failed)
+    {
+        AccessLevel level = Combine(granted);
+        if (level == AccessLevel.None || failed.Count == 0)
         {
-            var parsed = DatabaseTargetParser.Parse(grant);
-            return parsed.IsSuccess
-                && string.Equals(parsed.Value.ServerAlias, target.ServerAlias, StringComparison.Ordinal)
-                && string.Equals(parsed.Value.DatabaseName, target.DatabaseName, StringComparison.OrdinalIgnoreCase);
-        });
+            return level;
+        }
+
+        return Combine([.. granted, .. failed]) == level ? level : AccessLevel.None;
+    }
 }

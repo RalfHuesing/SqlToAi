@@ -20,8 +20,7 @@ public sealed class QuerySafetyValidatorTests
         bool isAllowed = true,
         AccessLevel accessLevel = AccessLevel.ReadOnly) =>
         new QuerySafetyValidator(
-            new FakeSecurityGuard(isAllowed),
-            new FakeAccessLevelProvider(accessLevel),
+            new FakeSecurityGuard(isAllowed).Apply(new FakeAccessLevelProvider(accessLevel)),
             new ReadOnlyGuard());
 
     // -------------------------------------------------------------------------
@@ -53,16 +52,27 @@ public sealed class QuerySafetyValidatorTests
     }
 
     // -------------------------------------------------------------------------
-    // AccessLevel.None → WriteOperationBlocked
+    // AccessLevel.None → SafetyCheckFailed
     // -------------------------------------------------------------------------
 
     [Fact]
-    public async Task ValidateTargetQuerySafetyAsync_AccessLevelNone_ReturnsWriteOperationBlocked()
+    public async Task ValidateTargetQuerySafetyAsync_AccessLevelNone_ReturnsSafetyCheckFailed()
     {
         var v = BuildValidator(accessLevel: AccessLevel.None);
         var result = await v.ValidateTargetQuerySafetyAsync(Target, "SELECT 1", cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(result.IsFailure);
-        Assert.Equal(SqlToAiError.WriteOperationBlockedCode, result.Error.Code);
+        Assert.Equal(SqlToAiError.SafetyCheckFailedCode, result.Error.Code);
+        Assert.Contains("AccessLevel: None", result.Error.Message);
+    }
+
+    [Fact]
+    public async Task ValidateTargetQuerySafetyAsync_FailingLevelLookup_ReturnsTheLookupError()
+    {
+        var error = SqlToAiError.InfrastructureError("No login could verify access.");
+        var v = new QuerySafetyValidator(new FailingAccessLevelProvider(error), new ReadOnlyGuard());
+        var result = await v.ValidateTargetQuerySafetyAsync(Target, "SELECT 1", cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(result.IsFailure);
+        Assert.Equal(error.Code, result.Error.Code);
     }
 
     // -------------------------------------------------------------------------
@@ -329,7 +339,7 @@ public sealed class QuerySafetyValidatorTests
         var configuration = new SqlToAiOptions().WithNamedServers("primary");
         configuration.Databases.ReadOnly.Add("primary/TestDb");
         var options = Options.Create(configuration);
-        var validator = new QuerySafetyValidator(new SecurityGuard(options), new AccessLevelProvider(options), new ReadOnlyGuard());
+        var validator = new QuerySafetyValidator(TestAccess.Provider(options), new ReadOnlyGuard());
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
         var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => batch

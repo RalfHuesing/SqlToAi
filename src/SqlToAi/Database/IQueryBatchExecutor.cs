@@ -17,7 +17,8 @@ internal sealed record QueryBatchExecutionArgs(
     int RowLimit,
     bool Anonymize,
     object? Parameters,
-    DatabaseTargetContext Target);
+    DatabaseTargetContext Target,
+    AccessLevel AccessLevel);
 
 internal interface IQueryBatchExecutor
 {

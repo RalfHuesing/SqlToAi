@@ -113,7 +113,7 @@ public sealed class DatabaseTargetResolverTests
             "Servers": {
               "Prod": {
                 "Server": "sql.example.invalid",
-                "IntegratedSecurity": true,
+                "Logins": { "ReadWrite": { "IntegratedSecurity": true } },
                 "ConnectTimeoutSeconds": 12,
                 "ExcludedDatabases": ["master"],
                 "MetadataProvider": { "Enabled": true },
@@ -132,9 +132,9 @@ public sealed class DatabaseTargetResolverTests
             .Get<SqlToAiOptions>()!;
 
         Assert.Equal("sql.example.invalid", options.Servers["Prod"].Server);
-        Assert.True(options.Servers["Prod"].IntegratedSecurity);
+        Assert.True(options.Servers["Prod"].Logins.ReadWrite.IntegratedSecurity);
         Assert.Equal(12, options.Servers["Prod"].ConnectTimeoutSeconds);
-        Assert.Equal("master", Assert.Single(options.Servers["Prod"].ExcludedDatabases));
+        Assert.Equal("master", Assert.Single(options.Servers["Prod"].EffectiveExcludedDatabases));
         Assert.True(options.Servers["Prod"].MetadataProvider.Enabled);
         Assert.Equal("security.Rules", options.Servers["Prod"].AnonymizationRules.TableName);
         Assert.False(options.Servers["offline"].MetadataProvider.Enabled);

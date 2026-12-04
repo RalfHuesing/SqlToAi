@@ -187,7 +187,7 @@ public sealed class OfflineSchemaPresentationTests
         var deniedSchema = await deniedService.GetExportSchemaAsync(TestConstants.QualifiedDatabaseName, context, TestContext.Current.CancellationToken);
         var deniedFk = await deniedService.GetExportSchemaForeignKeysAsync(TestConstants.QualifiedDatabaseName, context, TestContext.Current.CancellationToken);
         var deniedRefs = await deniedService.GetExportObjectReferencesAsync(TestConstants.QualifiedDatabaseName, context, TestContext.Current.CancellationToken);
-        var error = SqlToAiError.SafetyCheckFailed($"Database '{TestConstants.QualifiedDatabaseName}' is blocked by security policies (static whitelist).");
+        var error = SqlToAiError.SafetyCheckFailed($"Database '{TestConstants.QualifiedDatabaseName}' is blocked by security policies (AccessLevel: None).");
         Assert.Equal(error, deniedSchema.Error);
         Assert.Equal(error, deniedFk.Error);
         Assert.Equal(error, deniedRefs.Error);

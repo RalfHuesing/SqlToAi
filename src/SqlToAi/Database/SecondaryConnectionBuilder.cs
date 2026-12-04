@@ -72,15 +72,9 @@ internal static class SecondaryConnectionBuilder
         return new ProviderSourceResolution(provider.Server, provider.Database!, IsDedicated: true);
     }
 
-    /// <summary>
-    /// Creates the supporting-provider connection for one target context and its owning server.
-    /// The fallback path routes through the connection factory so the connection uses the owner's
-    /// primary endpoint, authentication, TLS and connect timeout with the effective source
-    /// database. The dedicated path builds a standalone connection from the provider's own
-    /// settings and never contacts the primary endpoint.
-    /// </summary>
     public static DbConnection CreateForOwner(
         DatabaseTargetContext target,
+        AccessLevel accessLevel,
         NamedServerOptions ownerServer,
         IProviderConnectionOptions provider,
         string applicationName,
@@ -92,8 +86,8 @@ internal static class SecondaryConnectionBuilder
         if (!source.IsDedicated)
         {
             return string.Equals(source.SourceDatabase, target.DatabaseName, StringComparison.Ordinal)
-                ? fallbackConnectionFactory.CreateTargetConnection(target)
-                : fallbackConnectionFactory.CreateTargetConnection(new DatabaseTargetContext(target.ServerAlias, source.SourceDatabase));
+                ? fallbackConnectionFactory.CreateTargetConnection(target, accessLevel)
+                : fallbackConnectionFactory.CreateTargetConnection(new DatabaseTargetContext(target.ServerAlias, source.SourceDatabase), accessLevel);
         }
 
         // Offline-test seam: substitutes only the physical dedicated connection; the dedicated vs.

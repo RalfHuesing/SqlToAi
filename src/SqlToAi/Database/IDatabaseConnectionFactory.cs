@@ -3,12 +3,10 @@ using SqlToAi.Domain;
 
 namespace SqlToAi.Database;
 
+// A level without a configured login is an error; no other login is ever substituted.
 public interface IDatabaseConnectionFactory
 {
-    DbConnection CreateTargetConnection(DatabaseTargetContext target);
+    DbConnection CreateTargetConnection(DatabaseTargetContext target, AccessLevel level, bool pooling = true);
 
-    DbConnection CreateTargetConnection(DatabaseTargetContext target, bool pooling) => CreateTargetConnection(target);
-
-    // Catalog discovery alone may use the selected login's default database.
-    Result<DbConnection> CreateCatalogConnection(string? serverAlias);
+    Result<DbConnection> CreateCatalogConnection(string? serverAlias, AccessLevel level);
 }

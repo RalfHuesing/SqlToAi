@@ -19,8 +19,8 @@ namespace SqlToAi.Database;
 public sealed class SchemaService : ISchemaService
 {
     private readonly IDatabaseConnectionFactory _connectionFactory;
-    private readonly ISecurityGuard _securityGuard;
     private readonly IAccessLevelProvider _accessLevelProvider;
+    private readonly IDatabaseAccessCatalog _catalog;
     private readonly SqlToAiOptions _options;
     private readonly DatabaseTargetResolver _targets;
     private readonly ILogger<SchemaService> _logger;
@@ -31,43 +31,42 @@ public sealed class SchemaService : ISchemaService
     /// </summary>
     public SchemaService(
         IDatabaseConnectionFactory connectionFactory,
-        ISecurityGuard securityGuard,
         IAccessLevelProvider accessLevelProvider,
+        IDatabaseAccessCatalog catalog,
         IMetadataProvider metadataProvider,
         IAnonymizationPolicyResolver policyResolver,
         IOptions<SqlToAiOptions> options,
         ILogger<SchemaService> logger)
     {
         _connectionFactory = connectionFactory;
-        _securityGuard = securityGuard;
         _accessLevelProvider = accessLevelProvider;
+        _catalog = catalog;
         _options = options.Value;
         _targets = new DatabaseTargetResolver(_options);
         _logger = logger;
-        _tableSchemaRenderer = new TableSchemaRenderer(metadataProvider, policyResolver, accessLevelProvider);
+        _tableSchemaRenderer = new TableSchemaRenderer(metadataProvider, policyResolver);
     }
 
-    /// <summary>
-    /// Resolves the caller's qualified target and verifies static whitelisting and dynamic access level.
-    /// </summary>
-    private Task<Result<DatabaseTargetContext>> ResolveAndVerifyTargetAsync(string databaseName, CancellationToken cancellationToken)
+    private Task<Result<VerifiedTarget>> ResolveAndVerifyTargetAsync(string databaseName, CancellationToken cancellationToken)
         => WithTargetAsync(databaseName, target => VerifyTargetAsync(target, cancellationToken));
 
-    private async Task<Result<DatabaseTargetContext>> VerifyTargetAsync(DatabaseTargetContext target, CancellationToken cancellationToken)
+    private sealed record VerifiedTarget(DatabaseTargetContext Target, AccessLevel AccessLevel);
+
+    private async Task<Result<VerifiedTarget>> VerifyTargetAsync(DatabaseTargetContext target, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (!_securityGuard.IsTargetAllowed(target))
+        var levelResult = await _accessLevelProvider.GetTargetAccessLevelAsync(target, cancellationToken);
+        if (levelResult.IsFailure)
         {
-            return SqlToAiError.SafetyCheckFailed($"Database '{target.QualifiedName}' is blocked by security policies (static whitelist).");
+            return levelResult.Error;
         }
 
-        var accessLevel = await _accessLevelProvider.GetTargetAccessLevelAsync(target, cancellationToken);
-        if (accessLevel == AccessLevel.None)
+        if (levelResult.Value == AccessLevel.None)
         {
-            return SqlToAiError.SafetyCheckFailed($"Database '{target.QualifiedName}' access was denied (AccessLevel: None).");
+            return AccessDenied.Error(target);
         }
 
-        return target;
+        return new VerifiedTarget(target, levelResult.Value);
     }
 
     private Task<Result<T>> WithTargetAsync<T>(string databaseName, Func<DatabaseTargetContext, Task<Result<T>>> operation)
@@ -95,86 +94,16 @@ public sealed class SchemaService : ISchemaService
         }
         string canonicalServer = serverResult.Value;
 
-        try
+        var databases = await _catalog.ListDatabasesAsync(canonicalServer, cancellationToken);
+        if (databases.IsFailure)
         {
-            var connResult = _connectionFactory.CreateCatalogConnection(canonicalServer);
-            if (connResult.IsFailure)
-            {
-                return Result<IReadOnlyList<string>>.Failure(connResult.Error);
-            }
-            await using var connection = connResult.Value;
-            await PrimaryConnection.OpenCatalogAsync(connection, canonicalServer, cancellationToken);
-
-            var databases = await DatabaseCommandExecutor.QueryAsync<string>(
-                connection, "SELECT name FROM sys.databases WHERE state = 0",
-                static row => row.GetString(0), cancellationToken);
-
-            var allowedDbs = databases
-                .Where(db => _securityGuard.IsTargetAllowed(new DatabaseTargetContext(canonicalServer, db)))
-                .Select(db => $"{canonicalServer}/{db}")
-                .OrderBy(db => db, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-
-            return allowedDbs;
-        }
-        catch (Exception ex)
-        {
-            if (ex is OperationCanceledException)
-            {
-                throw;
-            }
-            if (ex is PrimaryConnectionException pex && (pex.IsTlsFailure || pex.Error.Code == SqlToAiError.TimeoutCode))
-            {
-                string failureType = pex.IsTlsFailure
-                    ? "TLS/certificate connection failure"
-                    : "SQL connection timeout";
-                _logger.LogWarning(pex, "SqlServer catalog connection failed for settings {SettingsPath} ({FailureType}).",
-                    $"SqlToAi:Servers:{canonicalServer}", failureType);
-                return pex.Error;
-            }
-
-            if (SqlToAiErrorMapper.IsTimeoutException(ex) || SqlToAiErrorMapper.IsTlsException(ex))
-            {
-                SqlToAiError mapped = SqlToAiErrorMapper.MapException(ex);
-                string settingsPath = $"SqlToAi:Servers:{canonicalServer}";
-                string failureType = mapped.Code == SqlToAiError.TimeoutCode
-                    ? "SQL catalog query timeout"
-                    : "TLS/certificate failure";
-                _logger.LogWarning("SqlServer catalog query failed for settings {SettingsPath} ({FailureType}).",
-                    settingsPath, failureType);
-                return mapped with { Message = $"{mapped.Message} Settings: {settingsPath}." };
-            }
-
-            _logger.LogWarning(ex is PrimaryConnectionException ? ex : null,
-                "Failed to query sys.databases catalog for settings {SettingsPath} ({FailureType}). Falling back to configured static database lists.",
-                $"SqlToAi:Servers:{canonicalServer}", SqlToAiErrorMapper.GetSafeConnectionFailureCategory(ex));
-            return Result<IReadOnlyList<string>>.Success(GetStaticAllowedDatabases(canonicalServer));
-        }
-    }
-
-    private IReadOnlyList<string> GetStaticAllowedDatabases(string canonicalServer)
-    {
-        var allGrants = _options.Databases.ReadWrite
-            .Concat(_options.Databases.ReadWriteAnonymized)
-            .Concat(_options.Databases.ReadOnly)
-            .Concat(_options.Databases.ReadOnlyAnonymized)
-            .Concat(_options.Databases.SchemaOnly);
-
-        var dbNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string grant in allGrants)
-        {
-            var parsed = DatabaseTargetParser.Parse(grant);
-            if (parsed.IsSuccess && string.Equals(parsed.Value.ServerAlias, canonicalServer, StringComparison.Ordinal))
-            {
-                var target = new DatabaseTargetContext(canonicalServer, parsed.Value.DatabaseName);
-                if (_securityGuard.IsTargetAllowed(target))
-                {
-                    dbNames.Add(target.QualifiedName);
-                }
-            }
+            return Result<IReadOnlyList<string>>.Failure(databases.Error);
         }
 
-        return dbNames.OrderBy(db => db, StringComparer.OrdinalIgnoreCase).ToList();
+        return databases.Value
+            .Select(db => $"{canonicalServer}/{db}")
+            .OrderBy(db => db, StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     public async Task<Result<IReadOnlyList<string>>> SearchDatabasesAsync(string server, string searchTerm, CancellationToken cancellationToken = default)
@@ -209,13 +138,14 @@ public sealed class SchemaService : ISchemaService
         {
             return targetCheck.Error;
         }
-        var target = targetCheck.Value;
+        var target = targetCheck.Value.Target;
+        var accessLevel = targetCheck.Value.AccessLevel;
 
         int limit = maxResults ?? 100;
         try
         {
-            await using var connection = _connectionFactory.CreateTargetConnection(target);
-            await PrimaryConnection.OpenTargetAsync(connection, target, cancellationToken);
+            await using var connection = _connectionFactory.CreateTargetConnection(target, accessLevel);
+            await PrimaryConnection.OpenTargetAsync(connection, target, accessLevel, cancellationToken);
 
             var rows = await SchemaObjectDiscovery.QueryAsync(connection, $"%{searchTerm}%", objectType, limit, false, cancellationToken);
 
@@ -252,8 +182,8 @@ public sealed class SchemaService : ISchemaService
 
         try
         {
-            await using var connection = _connectionFactory.CreateTargetConnection(target);
-            await PrimaryConnection.OpenTargetAsync(connection, target, cancellationToken);
+            await using var connection = _connectionFactory.CreateTargetConnection(target, targetCheck.Value.AccessLevel);
+            await PrimaryConnection.OpenTargetAsync(connection, target, targetCheck.Value.AccessLevel, cancellationToken);
             var rows = await SchemaObjectDiscovery.QueryAsync(connection, "%", null, null, true, cancellationToken);
             return rows.Select(row => row.ToSchemaObject()).ToArray();
         }
@@ -306,8 +236,8 @@ public sealed class SchemaService : ISchemaService
 
         try
         {
-            await using var connection = _connectionFactory.CreateTargetConnection(target);
-            await PrimaryConnection.OpenTargetAsync(connection, target, cancellationToken);
+            await using var connection = _connectionFactory.CreateTargetConnection(target, targetCheck.Value.AccessLevel);
+            await PrimaryConnection.OpenTargetAsync(connection, target, targetCheck.Value.AccessLevel, cancellationToken);
             return Result<IReadOnlyList<SchemaObjectSelectionEntry>>.Success(
                 await SchemaObjectSelection.ResolveAsync(connection, names, forExport, cancellationToken));
         }
@@ -334,13 +264,14 @@ public sealed class SchemaService : ISchemaService
         if (preflight.IsFailure) return preflight.Error;
         var targetCheck = await ResolveAndVerifyTargetAsync(databaseName, cancellationToken);
         if (targetCheck.IsFailure) return targetCheck.Error;
-        var target = targetCheck.Value;
+        var target = targetCheck.Value.Target;
+        var accessLevel = targetCheck.Value.AccessLevel;
 
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await using var connection = _connectionFactory.CreateTargetConnection(target);
-            await PrimaryConnection.OpenTargetAsync(connection, target, cancellationToken);
+            await using var connection = _connectionFactory.CreateTargetConnection(target, accessLevel);
+            await PrimaryConnection.OpenTargetAsync(connection, target, accessLevel, cancellationToken);
             var selected = await SchemaObjectSelection.ResolveAsync(connection, normalized.Value, false, cancellationToken);
             return await SchemaBatchComposer.ComposeAsync(selected, _options.SchemaBatch.MaxResponseBytes,
                 async (item, ct) =>
@@ -348,7 +279,7 @@ public sealed class SchemaService : ISchemaService
                     try
                     {
                         string type = item.Identity.Kind switch { SchemaObjectKind.Table => "U", SchemaObjectKind.View => "V", _ => "P" };
-                        return Result<string>.Success(await RenderPrimarySchemaAsync(connection, target, item.Identity.QualifiedName, type, null, ct, item.Identity));
+                        return Result<string>.Success(await RenderPrimarySchemaAsync(connection, target, accessLevel, item.Identity.QualifiedName, type, null, ct, item.Identity));
                     }
                     catch (OperationCanceledException) { throw; }
                     catch (Exception ex) when (ex is not PrimaryConnectionException)
@@ -385,8 +316,8 @@ public sealed class SchemaService : ISchemaService
 
         try
         {
-            await using var connection = _connectionFactory.CreateTargetConnection(target);
-            await PrimaryConnection.OpenTargetAsync(connection, target, cancellationToken);
+            await using var connection = _connectionFactory.CreateTargetConnection(target, targetCheck.Value.AccessLevel);
+            await PrimaryConnection.OpenTargetAsync(connection, target, targetCheck.Value.AccessLevel, cancellationToken);
 
             // 1. Identify object type
             var typeCode = await DatabaseCommandExecutor.QueryFirstOrDefaultAsync<string?>(
@@ -399,7 +330,7 @@ public sealed class SchemaService : ISchemaService
                 return SqlToAiError.ObjectNotFound(objectName);
             }
 
-            return await RenderPrimarySchemaAsync(connection, target, objectName, typeCode, context, cancellationToken);
+            return await RenderPrimarySchemaAsync(connection, target, targetCheck.Value.AccessLevel, objectName, typeCode, context, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -412,14 +343,14 @@ public sealed class SchemaService : ISchemaService
         }
     }
 
-    private async Task<string> RenderPrimarySchemaAsync(DbConnection connection, DatabaseTargetContext target, string objectName,
+    private async Task<string> RenderPrimarySchemaAsync(DbConnection connection, DatabaseTargetContext target, AccessLevel accessLevel, string objectName,
         string typeCode, SchemaRenderingContext? context, CancellationToken cancellationToken, SchemaObjectIdentity? interactiveIdentity = null)
     {
         if (typeCode == "U")
-            return await _tableSchemaRenderer.GetTableSchemaMarkdownAsync(connection, target, objectName, cancellationToken, context, interactiveIdentity);
+            return await _tableSchemaRenderer.GetTableSchemaMarkdownAsync(connection, target, accessLevel, objectName, cancellationToken, context, interactiveIdentity);
         if (typeCode == "V")
         {
-            string table = await _tableSchemaRenderer.GetTableSchemaMarkdownAsync(connection, target, objectName, cancellationToken, context, interactiveIdentity);
+            string table = await _tableSchemaRenderer.GetTableSchemaMarkdownAsync(connection, target, accessLevel, objectName, cancellationToken, context, interactiveIdentity);
             return table + await TableSchemaRenderer.GetViewDefinitionMarkdownAsync(connection, objectName, cancellationToken);
         }
         return await TableSchemaRenderer.GetRoutineSchemaMarkdownAsync(connection, objectName, cancellationToken, context);
@@ -516,8 +447,8 @@ public sealed class SchemaService : ISchemaService
 
         try
         {
-            await using var connection = _connectionFactory.CreateTargetConnection(target);
-            await PrimaryConnection.OpenTargetAsync(connection, target, cancellationToken);
+            await using var connection = _connectionFactory.CreateTargetConnection(target, targetCheck.Value.AccessLevel);
+            await PrimaryConnection.OpenTargetAsync(connection, target, targetCheck.Value.AccessLevel, cancellationToken);
             return await query(connection, target, cancellationToken);
         }
         catch (Exception ex)

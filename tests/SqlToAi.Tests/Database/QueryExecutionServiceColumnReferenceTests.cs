@@ -191,7 +191,7 @@ public sealed class QueryExecutionServiceColumnReferenceTests
     {
         public List<string> ExecutedQueries { get; } = [];
 
-        public DbConnection CreateTargetConnection(DatabaseTargetContext target) => new FakeDbConnection(
+        public DbConnection CreateTargetConnection(DatabaseTargetContext target, AccessLevel level, bool pooling = true) => new FakeDbConnection(
             connection => new FakeDbCommand(connection, new FakeDbCommandHandlers(
                 ExecuteScalar: _ => 1,
                 ExecuteReader: command =>
@@ -201,6 +201,6 @@ public sealed class QueryExecutionServiceColumnReferenceTests
                 })),
             new FakeDbConnectionOptions(BeginTransaction: (connection, _) => new FakeDbTransaction(connection)));
 
-        public Result<DbConnection> CreateCatalogConnection(string? serverAlias) => throw new NotSupportedException();
+        public Result<DbConnection> CreateCatalogConnection(string? serverAlias, AccessLevel level) => throw new NotSupportedException();
     }
 }

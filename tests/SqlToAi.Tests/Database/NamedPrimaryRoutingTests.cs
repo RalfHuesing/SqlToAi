@@ -1,38 +1,48 @@
 using System.Security.Authentication;
 using Microsoft.Data.SqlClient;
-using Microsoft.Extensions.Options;
 using SqlToAi.Configuration;
 using SqlToAi.Database;
 using SqlToAi.Domain;
 using SqlToAi.Security;
 using SqlToAi.Tests.TestSupport;
+using Options = Microsoft.Extensions.Options.Options;
 
 namespace SqlToAi.Tests.Database;
 
 public sealed class NamedPrimaryRoutingTests
 {
-    private static SqlToAiOptions CreateOptions() => new()
+    private static SqlToAiOptions CreateOptions()
     {
-        Servers = new(StringComparer.Ordinal)
+        var test = new NamedServerOptions
         {
-            ["TEST"] = new()
-            {
-                Server = "test-endpoint.invalid", IntegratedSecurity = true,
-                ConnectTimeoutSeconds = 7, ExcludedDatabases = ["private*", "*/secret"]
-            },
-            ["prod"] = new()
-            {
-                Server = "prod-endpoint.invalid", IntegratedSecurity = false,
-                UserId = "synthetic-user", Password = "synthetic-password", TrustServerCertificate = true,
-                ConnectTimeoutSeconds = 19
-            }
-        },
-        Databases = new()
+            Server = "test-endpoint.invalid",
+            ConnectTimeoutSeconds = 7,
+            ExcludedDatabases = ["private*", "*/secret"]
+        };
+        test.Logins.ReadWrite.IntegratedSecurity = true;
+        var prod = new NamedServerOptions
         {
-            ReadWrite = ["TEST/AppDb", "test/App/Db", "test/ 数据 /Db ", "test/ ", "test/privateDb", "prod/privateDb"],
-            ReadOnly = ["prod/AppDb"]
-        }
-    };
+            Server = "prod-endpoint.invalid",
+            TrustServerCertificate = true,
+            ConnectTimeoutSeconds = 19
+        };
+        prod.Logins.ReadOnly.UserId = "synthetic-user";
+        prod.Logins.ReadOnly.Password = "synthetic-password";
+
+        var options = new SqlToAiOptions
+        {
+            Servers = new(StringComparer.Ordinal) { ["TEST"] = test, ["prod"] = prod }
+        };
+        options.Databases.ReadWrite = ["TEST/AppDb", "test/App/Db", "test/ 数据 /Db ", "test/ ", "test/privateDb", "prod/privateDb"];
+        options.Databases.ReadOnly = ["prod/AppDb"];
+        return options;
+    }
+
+    private static async Task<AccessLevel> LevelAsync(SqlToAiOptions options, DatabaseTargetContext target) =>
+        (await TestAccess.Provider(options).GetTargetAccessLevelAsync(target, TestContext.Current.CancellationToken)).Value;
+
+    private static QuerySafetyValidator CreateValidator(SqlToAiOptions options) =>
+        new(TestAccess.Provider(options), new ReadOnlyGuard());
 
     [Fact]
     public async Task SameNameTargets_KeepIndependentPolicyAndConnectionsInParallel()
@@ -40,9 +50,8 @@ public sealed class NamedPrimaryRoutingTests
         var options = CreateOptions();
         var resolver = new DatabaseTargetResolver(options);
         var factory = new SqlConnectionFactory(Options.Create(options));
-        var guard = new SecurityGuard(Options.Create(options));
-        var access = new AccessLevelProvider(Options.Create(options));
-        IQuerySafetyValidator validator = new QuerySafetyValidator(guard, access, new ReadOnlyGuard());
+        var access = TestAccess.Provider(options);
+        IQuerySafetyValidator validator = new QuerySafetyValidator(access, new ReadOnlyGuard());
         var originalServers = options.Servers.ToArray();
         var originalGrants = options.Databases.ReadWrite.ToArray();
 
@@ -50,16 +59,15 @@ public sealed class NamedPrimaryRoutingTests
         {
             bool test = index % 2 == 0;
             var target = resolver.Resolve(test ? "TEST/AppDb" : "PROD/appdb").Value;
-            Assert.True(guard.IsTargetAllowed(target));
-            Assert.Equal(test ? AccessLevel.ReadWrite : AccessLevel.ReadOnly,
-                await access.GetTargetAccessLevelAsync(target, TestContext.Current.CancellationToken));
+            var level = (await access.GetTargetAccessLevelAsync(target, TestContext.Current.CancellationToken)).Value;
+            Assert.Equal(test ? AccessLevel.ReadWrite : AccessLevel.ReadOnly, level);
             var safety = await validator.ValidateTargetQuerySafetyAsync(target, "SELECT 1",
                 cancellationToken: TestContext.Current.CancellationToken);
             Assert.True(safety.IsSuccess);
             Assert.Same(target, safety.Value.Target);
             Assert.Equal(test, safety.Value.IsWriteAllowed);
 
-            await using var connection = factory.CreateTargetConnection(target);
+            await using var connection = factory.CreateTargetConnection(target, level);
             var connectionString = new SqlConnectionStringBuilder(connection.ConnectionString);
             Assert.Equal(test ? "test-endpoint.invalid" : "prod-endpoint.invalid", connectionString.DataSource);
             Assert.Equal(target.DatabaseName, connectionString.InitialCatalog);
@@ -74,11 +82,11 @@ public sealed class NamedPrimaryRoutingTests
         Assert.Equal(originalServers, options.Servers.ToArray());
         Assert.Equal(originalGrants, options.Databases.ReadWrite);
         Assert.Equal("test-endpoint.invalid", options.Servers["TEST"].Server);
-        Assert.True(options.Servers["TEST"].IntegratedSecurity);
+        Assert.True(options.Servers["TEST"].Logins.ReadWrite.IntegratedSecurity);
         Assert.False(options.Servers["TEST"].TrustServerCertificate);
         Assert.Equal(7, options.Servers["TEST"].ConnectTimeoutSeconds);
         Assert.Equal("prod-endpoint.invalid", options.Servers["prod"].Server);
-        Assert.Equal("synthetic-password", options.Servers["prod"].Password);
+        Assert.Equal("synthetic-password", options.Servers["prod"].Logins.ReadOnly.Password);
     }
 
     [Theory]
@@ -89,10 +97,9 @@ public sealed class NamedPrimaryRoutingTests
     {
         var options = CreateOptions();
         var target = new DatabaseTargetResolver(options).Resolve(input).Value;
-        Assert.True(new SecurityGuard(Options.Create(options)).IsTargetAllowed(target));
-        Assert.Equal(AccessLevel.ReadWrite, await new AccessLevelProvider(Options.Create(options))
-            .GetTargetAccessLevelAsync(target, TestContext.Current.CancellationToken));
-        await using var connection = new SqlConnectionFactory(Options.Create(options)).CreateTargetConnection(target);
+        AccessLevel level = await LevelAsync(options, target);
+        Assert.Equal(AccessLevel.ReadWrite, level);
+        await using var connection = new SqlConnectionFactory(Options.Create(options)).CreateTargetConnection(target, level);
         Assert.Equal(rawDatabase, new SqlConnectionStringBuilder(connection.ConnectionString).InitialCatalog);
     }
 
@@ -110,11 +117,8 @@ public sealed class NamedPrimaryRoutingTests
             case "ReadOnly": options.Databases.ReadOnly.Add("TEST/APPDB"); break;
         }
         var resolver = new DatabaseTargetResolver(options);
-        var provider = new AccessLevelProvider(Options.Create(options));
-        Assert.Equal(expected, await provider.GetTargetAccessLevelAsync(resolver.Resolve("test/AppDb").Value,
-            TestContext.Current.CancellationToken));
-        Assert.Equal(AccessLevel.ReadOnly, await provider.GetTargetAccessLevelAsync(resolver.Resolve("prod/AppDb").Value,
-            TestContext.Current.CancellationToken));
+        Assert.Equal(expected, await LevelAsync(options, resolver.Resolve("test/AppDb").Value));
+        Assert.Equal(AccessLevel.ReadOnly, await LevelAsync(options, resolver.Resolve("prod/AppDb").Value));
     }
 
     [Theory]
@@ -128,16 +132,14 @@ public sealed class NamedPrimaryRoutingTests
         var options = CreateOptions();
         options.Databases.ReadWrite.Add("test/area/secret");
         var target = new DatabaseTargetResolver(options).Resolve(input).Value;
-        var guard = new SecurityGuard(Options.Create(options));
-        var access = new AccessLevelProvider(Options.Create(options));
-        Assert.False(guard.IsTargetAllowed(target));
-        Assert.Equal(AccessLevel.None, await access.GetTargetAccessLevelAsync(target, TestContext.Current.CancellationToken));
-        var safety = await new QuerySafetyValidator(guard, access, new ReadOnlyGuard())
+        Assert.Equal(AccessLevel.None, await LevelAsync(options, target));
+        var safety = await CreateValidator(options)
             .ValidateTargetQuerySafetyAsync(target, "SELECT 1", cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(SqlToAiError.SafetyCheckFailedCode, safety.Error.Code);
-        // Both guards have only options and target dependencies: no connection can be opened.
+        // The level lookup has only options and target dependencies: no connection can be opened.
+        // The exclusion is per server: the same database name stays reachable on the other owner.
         var otherOwner = new DatabaseTargetResolver(options).Resolve("prod/privateDb").Value;
-        Assert.True(guard.IsTargetAllowed(otherOwner));
+        Assert.NotEqual(AccessLevel.None, await LevelAsync(options, otherOwner));
     }
 
     [Theory]
@@ -157,12 +159,12 @@ public sealed class NamedPrimaryRoutingTests
     public async Task NewEndpointAndUnqualifiedGrants_NeverGrantAccess()
     {
         var options = CreateOptions();
-        options.Servers.Add("other", new() { Server = "test-endpoint.invalid", IntegratedSecurity = true });
+        var other = new NamedServerOptions { Server = "test-endpoint.invalid" };
+        other.Logins.ReadWrite.IntegratedSecurity = true;
+        options.Servers.Add("other", other);
         options.Databases.ReadWrite.Add("AppDb");
         var target = new DatabaseTargetResolver(options).Resolve("other/AppDb").Value;
-        Assert.False(new SecurityGuard(Options.Create(options)).IsTargetAllowed(target));
-        Assert.Equal(AccessLevel.None, await new AccessLevelProvider(Options.Create(options))
-            .GetTargetAccessLevelAsync(target, TestContext.Current.CancellationToken));
+        Assert.Equal(AccessLevel.None, await LevelAsync(options, target));
     }
 
     [Theory]
@@ -178,8 +180,7 @@ public sealed class NamedPrimaryRoutingTests
         var options = CreateOptions();
         if (schemaOnly) options.Databases.SchemaOnly.Add("test/AppDb");
         var target = new DatabaseTargetResolver(options).Resolve("test/AppDb").Value;
-        var validator = new QuerySafetyValidator(new SecurityGuard(Options.Create(options)),
-            new AccessLevelProvider(Options.Create(options)), new ReadOnlyGuard());
+        var validator = CreateValidator(options);
         var result = batch
             ? await validator.ValidateTargetBatchSafetyAsync(target, query, TestContext.Current.CancellationToken)
             : await validator.ValidateTargetQuerySafetyAsync(target, query, allowSchemaOnly: schemaOnly,
@@ -197,8 +198,7 @@ public sealed class NamedPrimaryRoutingTests
         var options = CreateOptions();
         options.Databases.SchemaOnly.Add("test/AppDb");
         var target = new DatabaseTargetResolver(options).Resolve("test/AppDb").Value;
-        var validator = new QuerySafetyValidator(new SecurityGuard(Options.Create(options)),
-            new AccessLevelProvider(Options.Create(options)), new ReadOnlyGuard());
+        var validator = CreateValidator(options);
         Assert.Equal(code, (await validator.ValidateTargetQuerySafetyAsync(target, query,
             cancellationToken: TestContext.Current.CancellationToken)).Error.Code);
         if (query.StartsWith("DELETE", StringComparison.Ordinal))
@@ -213,7 +213,7 @@ public sealed class NamedPrimaryRoutingTests
     {
         var options = CreateOptions();
         var factory = new SqlConnectionFactory(Options.Create(options));
-        var result = factory.CreateCatalogConnection("PROD");
+        var result = factory.CreateCatalogConnection("PROD", AccessLevel.ReadOnly);
         Assert.True(result.IsSuccess);
         using var connection = result.Value;
         var builder = new SqlConnectionStringBuilder(connection.ConnectionString);
@@ -225,6 +225,22 @@ public sealed class NamedPrimaryRoutingTests
         Assert.True(new DatabaseTargetResolver(options).Resolve("PROD").IsFailure);
     }
 
+    [Fact]
+    public void CatalogConnection_UsesTheLoginOfTheRequestedLevelOnly()
+    {
+        var options = CreateOptions();
+        var factory = new SqlConnectionFactory(Options.Create(options));
+
+        // prod has a ReadOnly login but none for ReadWrite: there is no fallback to the other level.
+        var missing = factory.CreateCatalogConnection("prod", AccessLevel.ReadWrite);
+        Assert.Equal(SqlToAiError.InfrastructureErrorCode, missing.Error.Code);
+        Assert.Contains("ReadWrite", missing.Error.Message);
+        Assert.DoesNotContain("synthetic-password", missing.Error.Message);
+
+        var none = factory.CreateCatalogConnection("prod", AccessLevel.None);
+        Assert.Equal(SqlToAiError.InfrastructureErrorCode, none.Error.Code);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]
@@ -233,33 +249,39 @@ public sealed class NamedPrimaryRoutingTests
     [InlineData("bad.alias")]
     public void InvalidCatalogAlias_ReturnsInvalidParameters(string? alias)
     {
-        var result = new SqlConnectionFactory(Options.Create(CreateOptions())).CreateCatalogConnection(alias);
+        var result = new SqlConnectionFactory(Options.Create(CreateOptions())).CreateCatalogConnection(alias, AccessLevel.ReadWrite);
         Assert.Equal(SqlToAiError.InvalidParametersCode, result.Error.Code);
     }
 
     [Fact]
-    public void ContextFromUnknownOwner_CannotFallBackToAnotherEndpoint()
+    public async Task ContextFromUnknownOwner_CannotFallBackToAnotherEndpoint()
     {
         var target = new DatabaseTargetResolver(new SqlToAiOptions
         {
             Servers = new() { ["other"] = new() }
         }).Resolve("other/AppDb").Value;
         var options = CreateOptions();
-        Assert.False(new SecurityGuard(Options.Create(options)).IsTargetAllowed(target));
-        Assert.Throws<InvalidOperationException>(() => new SqlConnectionFactory(Options.Create(options)).CreateTargetConnection(target));
+        Assert.Equal(AccessLevel.None, await LevelAsync(options, target));
+        Assert.Throws<InvalidOperationException>(() =>
+            new SqlConnectionFactory(Options.Create(options)).CreateTargetConnection(target, AccessLevel.ReadWrite));
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void MissingNamedSettings_CannotFallBackOrExposeCredentials(bool missingServer)
+    [InlineData("server")]
+    [InlineData("user")]
+    [InlineData("password")]
+    public void MissingNamedSettings_CannotFallBackOrExposeCredentials(string missing)
     {
         var options = CreateOptions();
-        if (missingServer) options.Servers["prod"].Server = "";
-        else options.Servers["prod"].UserId = "";
+        switch (missing)
+        {
+            case "server": options.Servers["prod"].Server = ""; break;
+            case "user": options.Servers["prod"].Logins.ReadOnly.UserId = ""; break;
+            case "password": options.Servers["prod"].Logins.ReadOnly.Password = ""; break;
+        }
         var factory = new SqlConnectionFactory(Options.Create(options));
         var target = new DatabaseTargetResolver(options).Resolve("prod/AppDb").Value;
-        var exception = Assert.Throws<InvalidOperationException>(() => factory.CreateTargetConnection(target));
+        var exception = Assert.Throws<InvalidOperationException>(() => factory.CreateTargetConnection(target, AccessLevel.ReadOnly));
         Assert.Contains("SqlToAi:Servers:prod", exception.Message);
         Assert.DoesNotContain("synthetic-password", exception.ToString());
     }
@@ -271,8 +293,7 @@ public sealed class NamedPrimaryRoutingTests
     {
         var options = CreateOptions();
         var target = new DatabaseTargetResolver(options).Resolve("prod/AppDb").Value;
-        var validator = new QuerySafetyValidator(new SecurityGuard(Options.Create(options)),
-            new AccessLevelProvider(Options.Create(options)), new ReadOnlyGuard());
+        var validator = CreateValidator(options);
         var result = batch
             ? await validator.ValidateTargetBatchSafetyAsync(target, "SELECT 1; DELETE FROM dbo.T", TestContext.Current.CancellationToken)
             : await validator.ValidateTargetQuerySafetyAsync(target, "DELETE FROM dbo.T",
@@ -299,8 +320,8 @@ public sealed class NamedPrimaryRoutingTests
             using var connection = new FakeDbConnection(_ => throw new InvalidOperationException("No commands expected"),
                 new FakeDbConnectionOptions(OpenFailure: failure));
             var exception = await Assert.ThrowsAsync<PrimaryConnectionException>(() => catalog
-                ? PrimaryConnection.OpenCatalogAsync(connection, "PROD", TestContext.Current.CancellationToken)
-                : PrimaryConnection.OpenTargetAsync(connection, target, TestContext.Current.CancellationToken));
+                ? PrimaryConnection.OpenCatalogAsync(connection, "PROD", AccessLevel.ReadOnly, TestContext.Current.CancellationToken)
+                : PrimaryConnection.OpenTargetAsync(connection, target, AccessLevel.ReadOnly, TestContext.Current.CancellationToken));
             Assert.Equal(failure is TimeoutException || SqlToAiErrorMapper.IsTimeoutException(failure)
                 ? SqlToAiError.TimeoutCode : SqlToAiError.InfrastructureErrorCode, exception.Error.Code);
             Assert.Contains("SqlToAi:Servers:prod", exception.Message);
@@ -322,6 +343,6 @@ public sealed class NamedPrimaryRoutingTests
             new FakeDbConnectionOptions(OpenFailure: cancellation));
         var target = new DatabaseTargetResolver(CreateOptions()).Resolve("test/AppDb").Value;
         Assert.Same(cancellation, await Assert.ThrowsAsync<OperationCanceledException>(() =>
-            PrimaryConnection.OpenTargetAsync(connection, target, TestContext.Current.CancellationToken)));
+            PrimaryConnection.OpenTargetAsync(connection, target, AccessLevel.ReadWrite, TestContext.Current.CancellationToken)));
     }
 }

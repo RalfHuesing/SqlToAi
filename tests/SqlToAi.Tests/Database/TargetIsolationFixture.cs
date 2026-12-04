@@ -68,8 +68,19 @@ internal sealed class TargetRowsConnectionFactory(
         get { lock (_gate) { return [.. _createdTargets]; } }
     }
 
-    public DbConnection CreateTargetConnection(DatabaseTargetContext target)
+    private readonly List<AccessLevel> _requestedLevels = [];
+
+    public List<AccessLevel> RequestedLevels
     {
+        get { lock (_gate) { return [.. _requestedLevels]; } }
+    }
+
+    public DbConnection CreateTargetConnection(DatabaseTargetContext target, AccessLevel level, bool pooling = true)
+    {
+        lock (_gate)
+        {
+            _requestedLevels.Add(level);
+        }
         TargetRowSet rowSet = rowsByTarget[target.QualifiedName];
         Func<FakeDbConnection, DbCommand> commandFactory = conn => new FakeDbCommand(conn, new FakeDbCommandHandlers(
             ExecuteScalar: _ => 1,
@@ -105,7 +116,7 @@ internal sealed class TargetRowsConnectionFactory(
         return connection;
     }
 
-    public Result<DbConnection> CreateCatalogConnection(string? serverAlias) => throw new NotSupportedException();
+    public Result<DbConnection> CreateCatalogConnection(string? serverAlias, AccessLevel level) => throw new NotSupportedException();
 
     public DbConnection CreateConnection(string? databaseName = null) => throw new NotSupportedException();
 }
@@ -119,54 +130,29 @@ internal sealed class TargetRuleProvider : IAnonymizationRuleProvider
 
     public List<string> Owners { get { lock (_gate) { return [.. _owners]; } } }
 
-    public Task<bool> IsExcludedAsync(DatabaseTargetContext target, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default)
+    private readonly List<AccessLevel> _levels = [];
+
+    public List<AccessLevel> Levels { get { lock (_gate) { return [.. _levels]; } } }
+
+    public Task<bool> IsExcludedAsync(DatabaseTargetContext target, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default, AccessLevel accessLevel = AccessLevel.None)
     {
         lock (_gate)
         {
             _owners.Add(target.QualifiedName);
+            _levels.Add(accessLevel);
         }
         return Task.FromResult(
             target.QualifiedName == TestConstants.QualifiedDatabaseName
             && string.Equals(columnName, "ExemptValue", StringComparison.OrdinalIgnoreCase));
     }
-
-    public Task<bool> IsExcludedAsync(string databaseName, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("Target-isolated execution must not fall back to the unscoped rule path.");
 }
 
 /// <summary>Access levels derived from the configured qualified grant lists in the same
 /// restrictive order as the target policy, standing in for the SQL access-level probe.</summary>
 internal sealed class GrantsAccessLevelProvider(SqlToAiOptions options) : IAccessLevelProvider
 {
-    public Task<AccessLevel> GetTargetAccessLevelAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Evaluate(target));
+    private readonly AccessLevelProvider _inner = TestAccess.Provider(options);
 
-    public Task<AccessLevel> GetAccessLevelAsync(string databaseName, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Target-isolated execution must not fall back to the unscoped access probe.");
-
-    private AccessLevel Evaluate(DatabaseTargetContext target)
-    {
-        foreach ((AccessLevel level, List<string> grants) in new[]
-        {
-            (AccessLevel.SchemaOnly, options.Databases.SchemaOnly),
-            (AccessLevel.ReadOnlyAnonymized, options.Databases.ReadOnlyAnonymized),
-            (AccessLevel.ReadOnly, options.Databases.ReadOnly),
-            (AccessLevel.ReadWrite, options.Databases.ReadWrite),
-        })
-        {
-            if (grants.Any(grant => Matches(grant, target)))
-            {
-                return level;
-            }
-        }
-        return AccessLevel.None;
-    }
-
-    private static bool Matches(string grant, DatabaseTargetContext target)
-    {
-        var parsed = DatabaseTargetParser.Parse(grant);
-        return parsed.IsSuccess
-            && string.Equals(parsed.Value.ServerAlias, target.ServerAlias, StringComparison.Ordinal)
-            && string.Equals(parsed.Value.DatabaseName, target.DatabaseName, StringComparison.OrdinalIgnoreCase);
-    }
+    public Task<Result<AccessLevel>> GetTargetAccessLevelAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default) =>
+        _inner.GetTargetAccessLevelAsync(target, cancellationToken);
 }

@@ -90,10 +90,10 @@ public sealed class ExplorationTests
     public async Task ProductionConfigurationAndServices_AreReusedWithoutDatabaseConnection()
     {
         using var temp = TestTempDirectory.Create();
-        temp.CreateFile("appsettings.json", """{"SqlToAi":{"Servers":{"primary":{"Server":"localhost"}},"Databases":{"ReadOnly":["primary/ExplorationTestDatabase"]}}}""");
+        temp.CreateFile("appsettings.json", """{"SqlToAi":{"Servers":{"primary":{"Server":"localhost","Logins":{"ReadOnly":{"IntegratedSecurity":true}}}}}}""");
         using var startup = UserConfiguration.Load(temp.DirectoryPath);
         await using var services = SqlToAi.Program.BuildServiceProvider(startup.Configuration, startup.Options);
-        Assert.Contains("primary/ExplorationTestDatabase", services.GetRequiredService<IOptions<SqlToAiOptions>>().Value.Databases.ReadOnly);
+        Assert.True(services.GetRequiredService<IOptions<SqlToAiOptions>>().Value.Servers["primary"].Logins.ReadOnly.IntegratedSecurity);
         var dispatcher = services.GetRequiredService<IToolDispatcher>();
         var result = await dispatcher.DispatchAsync(new ToolCallParams { Name = "exploration_unknown_tool" }, TestContext.Current.CancellationToken);
         Assert.True(result.IsError);
@@ -118,7 +118,7 @@ public sealed class ExplorationTests
         foreach (string alias in aliases) options.Servers.Add(alias, new NamedServerOptions { Server = alias + "-host" });
         options.Databases.SchemaOnly.Add("primary/DemoDB");
         options.Databases.ReadWrite.Add("alpha/DemoDB");
-        var access = new AccessLevelProvider(Options.Create(options));
+        var access = TestAccess.Provider(options);
         var baseline = await ExplorationRunner.DescribeBaselineAsync(options, access, TestContext.Current.CancellationToken);
         Assert.Equal(ExploreSqlTools.Database, baseline.Target);
         Assert.Equal(AccessLevel.SchemaOnly, baseline.AccessLevel);
@@ -130,7 +130,7 @@ public sealed class ExplorationTests
         var options = new SqlToAiOptions();
         options.Servers.Add("alpha", new NamedServerOptions { Server = "alpha-host" });
         options.Databases.ReadWrite.Add("alpha/DemoDB");
-        var baseline = await ExplorationRunner.DescribeBaselineAsync(options, new AccessLevelProvider(Options.Create(options)),
+        var baseline = await ExplorationRunner.DescribeBaselineAsync(options, TestAccess.Provider(options),
             TestContext.Current.CancellationToken);
         Assert.Equal(ExploreSqlTools.Database, baseline.Target);
         Assert.Equal(AccessLevel.None, baseline.AccessLevel);

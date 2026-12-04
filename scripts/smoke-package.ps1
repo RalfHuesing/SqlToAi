@@ -180,15 +180,7 @@ try {
     $ownsUserRoot = $true
     # Begin with the shipped conservative template; turn off optional enrichment and file sinks.
     $prepared = Get-Content -LiteralPath (Join-Path $installation 'appsettings.json') -Raw | ConvertFrom-Json -AsHashtable
-    $prepared.SqlToAi.Databases.ReadWrite = @()
-    $prepared.SqlToAi.Databases.ReadWriteAnonymized = @()
-    $prepared.SqlToAi.Databases.ReadOnly = @()
-    $prepared.SqlToAi.Databases.ReadOnlyAnonymized = @()
-    $prepared.SqlToAi.Databases.SchemaOnly = @()
     $prepared.SqlToAi.Servers.primary.Server = 'smoke-host'
-    $prepared.SqlToAi.Servers.primary.UserId = $null
-    $prepared.SqlToAi.Servers.primary.Password = $null
-    $prepared.SqlToAi.Servers.primary.IntegratedSecurity = $false
     $prepared.SqlToAi.Servers.primary.MetadataProvider.Enabled = $false
     $prepared.SqlToAi.Servers.primary.AnonymizationRules.Enabled = $false
     $prepared.SqlToAi.Logging.AppLog.Enabled = $false

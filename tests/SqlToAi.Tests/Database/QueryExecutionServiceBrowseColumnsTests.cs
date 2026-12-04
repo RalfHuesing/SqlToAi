@@ -152,10 +152,11 @@ public sealed class QueryExecutionServiceBrowseColumnsTests
 
     private static async Task<Result<QueryExecutionResult>> ExecuteBatchAsync(Harness harness, bool anonymize)
     {
-        await using var connection = harness.Factory.CreateTargetConnection(TestTargets.ResolveTarget(harness.Options, TestConstants.QualifiedDatabaseName));
+        var level = anonymize ? AccessLevel.ReadOnlyAnonymized : AccessLevel.ReadOnly;
+        await using var connection = harness.Factory.CreateTargetConnection(TestTargets.ResolveTarget(harness.Options, TestConstants.QualifiedDatabaseName), level);
         var args = new QueryBatchExecutionArgs(connection, null, TestConstants.QualifiedDatabaseName,
             "SELECT 1 AS X FROM FictionalRows", 10, anonymize, null,
-            TestTargets.ResolveTarget(harness.Options, TestConstants.QualifiedDatabaseName));
+            TestTargets.ResolveTarget(harness.Options, TestConstants.QualifiedDatabaseName), level);
         return await ((IQueryBatchExecutor)harness.Service).ExecuteBatchAsync(args, TestContext.Current.CancellationToken);
     }
 
@@ -177,11 +178,11 @@ public sealed class QueryExecutionServiceBrowseColumnsTests
     {
         public CommandBehavior? ReaderBehavior { get; set; }
 
-        public DbConnection CreateTargetConnection(DatabaseTargetContext target) => new FakeDbConnection(
+        public DbConnection CreateTargetConnection(DatabaseTargetContext target, AccessLevel level, bool pooling = true) => new FakeDbConnection(
             connection => new BrowseCommand(connection, reader, this),
             new FakeDbConnectionOptions(BeginTransaction: (connection, _) => new FakeDbTransaction(connection)));
 
-        public Result<DbConnection> CreateCatalogConnection(string? serverAlias) => throw new NotSupportedException();
+        public Result<DbConnection> CreateCatalogConnection(string? serverAlias, AccessLevel level) => throw new NotSupportedException();
     }
 
     private sealed class BrowseCommand(DbConnection connection, BrowseReader reader, BrowseFactory factory)

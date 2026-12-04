@@ -24,12 +24,12 @@ public sealed class SchemaServiceTests
         options.Databases.ReadWrite = [TestConstants.QualifiedDatabaseName, $"{TestTargets.ServerAlias}/SalesDb"];
         
         var mockFactory = new DummyConnectionFactory();
-        var securityGuard = new SecurityGuard(Options.Create(options));
-        var accessLevelProvider = new AccessLevelProvider(mockFactory, Options.Create(options), NullLogger<AccessLevelProvider>.Instance);
+        var catalog = TestAccess.Catalog(options);
+        var accessLevelProvider = new AccessLevelProvider(catalog);
         var metadataProvider = new MetadataProvider(mockFactory, Options.Create(options), NullLogger<MetadataProvider>.Instance);
         var policyResolver = new AlwaysAllowPolicyResolver();
 
-        var service = new SchemaService(mockFactory, securityGuard, accessLevelProvider, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
+        var service = new SchemaService(mockFactory, accessLevelProvider, catalog, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
 
         // Act
         var result = await service.ListDatabasesAsync(TestTargets.ServerAlias, TestContext.Current.CancellationToken);
@@ -49,12 +49,12 @@ public sealed class SchemaServiceTests
         options.Databases.ReadWrite = ["test/SalesDb"];
         
         var mockFactory = new DummyConnectionFactory();
-        var securityGuard = new SecurityGuard(Options.Create(options));
-        var accessLevelProvider = new AccessLevelProvider(mockFactory, Options.Create(options), NullLogger<AccessLevelProvider>.Instance);
+        var catalog = TestAccess.Catalog(options);
+        var accessLevelProvider = new AccessLevelProvider(catalog);
         var metadataProvider = new MetadataProvider(mockFactory, Options.Create(options), NullLogger<MetadataProvider>.Instance);
         var policyResolver = new AlwaysAllowPolicyResolver();
 
-        var service = new SchemaService(mockFactory, securityGuard, accessLevelProvider, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
+        var service = new SchemaService(mockFactory, accessLevelProvider, catalog, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
 
         // Act
         var result = await service.SearchObjectsAsync("test/BlockedDb", "cust", null, null, TestContext.Current.CancellationToken);
@@ -72,12 +72,12 @@ public sealed class SchemaServiceTests
         options.Databases.ReadWrite = [TestConstants.QualifiedDatabaseName];
         
         var mockFactory = new DummyConnectionFactory();
-        var securityGuard = new SecurityGuard(Options.Create(options));
-        var accessLevelProvider = new AccessLevelProvider(mockFactory, Options.Create(options), NullLogger<AccessLevelProvider>.Instance);
+        var catalog = TestAccess.Catalog(options);
+        var accessLevelProvider = new AccessLevelProvider(catalog);
         var metadataProvider = new MetadataProvider(mockFactory, Options.Create(options), NullLogger<MetadataProvider>.Instance);
         var policyResolver = new AlwaysAllowPolicyResolver();
 
-        var service = new SchemaService(mockFactory, securityGuard, accessLevelProvider, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
+        var service = new SchemaService(mockFactory, accessLevelProvider, catalog, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
 
         // Act
         var result = await service.SearchObjectsAsync(TestConstants.QualifiedDatabaseName, "cust", null, null, TestContext.Current.CancellationToken);
@@ -96,12 +96,12 @@ public sealed class SchemaServiceTests
         options.Databases.ReadWrite = [TestConstants.QualifiedDatabaseName];
         
         var mockFactory = new DummyConnectionFactory();
-        var securityGuard = new SecurityGuard(Options.Create(options));
-        var accessLevelProvider = new AccessLevelProvider(mockFactory, Options.Create(options), NullLogger<AccessLevelProvider>.Instance);
+        var catalog = TestAccess.Catalog(options);
+        var accessLevelProvider = new AccessLevelProvider(catalog);
         var metadataProvider = new MetadataProvider(mockFactory, Options.Create(options), NullLogger<MetadataProvider>.Instance);
         var policyResolver = new AlwaysAllowPolicyResolver();
 
-        var service = new SchemaService(mockFactory, securityGuard, accessLevelProvider, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
+        var service = new SchemaService(mockFactory, accessLevelProvider, catalog, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
 
         // Act
         var result = await service.GetSchemaAsync(TestConstants.QualifiedDatabaseName, "dbo.Customers", TestContext.Current.CancellationToken);
@@ -122,12 +122,12 @@ public sealed class SchemaServiceTests
         options.Databases.ReadWrite = [TestConstants.QualifiedDatabaseName];
         
         var mockFactory = new DummyConnectionFactory();
-        var securityGuard = new SecurityGuard(Options.Create(options));
-        var accessLevelProvider = new AccessLevelProvider(mockFactory, Options.Create(options), NullLogger<AccessLevelProvider>.Instance);
+        var catalog = TestAccess.Catalog(options);
+        var accessLevelProvider = new AccessLevelProvider(catalog);
         var metadataProvider = new MetadataProvider(mockFactory, Options.Create(options), NullLogger<MetadataProvider>.Instance);
         var policyResolver = new AlwaysAllowPolicyResolver();
 
-        var service = new SchemaService(mockFactory, securityGuard, accessLevelProvider, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
+        var service = new SchemaService(mockFactory, accessLevelProvider, catalog, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
 
         // Act
         var result = await service.GetSchemaAsync(TestConstants.QualifiedDatabaseName, "dbo.GetCustomersProc", TestContext.Current.CancellationToken);
@@ -146,12 +146,12 @@ public sealed class SchemaServiceTests
         options.Databases.ReadWrite = [TestConstants.QualifiedDatabaseName];
 
         var mockFactory = new DummyConnectionFactory();
-        var securityGuard = new SecurityGuard(Options.Create(options));
-        var accessLevelProvider = new AccessLevelProvider(mockFactory, Options.Create(options), NullLogger<AccessLevelProvider>.Instance);
+        var catalog = TestAccess.Catalog(options);
+        var accessLevelProvider = new AccessLevelProvider(catalog);
         var metadataProvider = new MetadataProvider(mockFactory, Options.Create(options), NullLogger<MetadataProvider>.Instance);
         var policyResolver = new AlwaysAllowPolicyResolver();
 
-        var service = new SchemaService(mockFactory, securityGuard, accessLevelProvider, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
+        var service = new SchemaService(mockFactory, accessLevelProvider, catalog, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
 
         // Act
         var result = await service.GetSchemaAsync(TestConstants.QualifiedDatabaseName, "dbo.CustomersView", TestContext.Current.CancellationToken);
@@ -174,12 +174,12 @@ public sealed class SchemaServiceTests
         options.Databases.ReadWrite = [TestConstants.QualifiedDatabaseName];
 
         var mockFactory = new DummyConnectionFactory();
-        var securityGuard = new SecurityGuard(Options.Create(options));
-        var accessLevelProvider = new AccessLevelProvider(mockFactory, Options.Create(options), NullLogger<AccessLevelProvider>.Instance);
+        var catalog = TestAccess.Catalog(options);
+        var accessLevelProvider = new AccessLevelProvider(catalog);
         var metadataProvider = new MetadataProvider(mockFactory, Options.Create(options), NullLogger<MetadataProvider>.Instance);
         var policyResolver = new AlwaysAllowPolicyResolver();
 
-        var service = new SchemaService(mockFactory, securityGuard, accessLevelProvider, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
+        var service = new SchemaService(mockFactory, accessLevelProvider, catalog, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
 
         // Act — no objectType filter; all types should be returned
         var result = await service.SearchObjectsAsync(TestConstants.QualifiedDatabaseName, "cust", null, null, TestContext.Current.CancellationToken);
@@ -197,12 +197,12 @@ public sealed class SchemaServiceTests
         options.Databases.ReadWrite = [TestConstants.QualifiedDatabaseName];
 
         var mockFactory = new DummyConnectionFactory();
-        var securityGuard = new SecurityGuard(Options.Create(options));
-        var accessLevelProvider = new AccessLevelProvider(mockFactory, Options.Create(options), NullLogger<AccessLevelProvider>.Instance);
+        var catalog = TestAccess.Catalog(options);
+        var accessLevelProvider = new AccessLevelProvider(catalog);
         var metadataProvider = new MetadataProvider(mockFactory, Options.Create(options), NullLogger<MetadataProvider>.Instance);
         var policyResolver = new AlwaysAllowPolicyResolver();
 
-        var service = new SchemaService(mockFactory, securityGuard, accessLevelProvider, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
+        var service = new SchemaService(mockFactory, accessLevelProvider, catalog, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
 
         // Act — pass "USER_TABLE" as objectType; mock DB returns Customers (USER_TABLE),
         // so we verify the call succeeds (SQL filter correctness is tested by the mock SQL).
@@ -224,12 +224,12 @@ public sealed class SchemaServiceTests
         options.Databases.ReadWrite = [TestConstants.QualifiedDatabaseName];
 
         var mockFactory = new DummyConnectionFactory();
-        var securityGuard = new SecurityGuard(Options.Create(options));
-        var accessLevelProvider = new AccessLevelProvider(mockFactory, Options.Create(options), NullLogger<AccessLevelProvider>.Instance);
+        var catalog = TestAccess.Catalog(options);
+        var accessLevelProvider = new AccessLevelProvider(catalog);
         var metadataProvider = new MetadataProvider(mockFactory, Options.Create(options), NullLogger<MetadataProvider>.Instance);
         var policyResolver = new AlwaysAllowPolicyResolver();
 
-        var service = new SchemaService(mockFactory, securityGuard, accessLevelProvider, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
+        var service = new SchemaService(mockFactory, accessLevelProvider, catalog, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
 
         // Act — the mock returns 250 columns for any table named "WideTable"
         var result = await service.GetSchemaAsync(TestConstants.QualifiedDatabaseName, "dbo.WideTable", TestContext.Current.CancellationToken);

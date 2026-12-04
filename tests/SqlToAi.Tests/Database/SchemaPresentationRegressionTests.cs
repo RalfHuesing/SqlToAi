@@ -75,7 +75,7 @@ public sealed class SchemaPresentationRegressionTests
     {
         var fixture = new SchemaPresentationFixture();
         var denied = await fixture.CreateService(false).GetSchemaAsync(TestConstants.QualifiedDatabaseName, "sales.Customers", TestContext.Current.CancellationToken);
-        Assert.Equal(SqlToAiError.SafetyCheckFailed($"Database '{TestConstants.QualifiedDatabaseName}' is blocked by security policies (static whitelist)."), denied.Error);
+        Assert.Equal(SqlToAiError.SafetyCheckFailed($"Database '{TestConstants.QualifiedDatabaseName}' is blocked by security policies (AccessLevel: None)."), denied.Error);
         Assert.Equal(0, fixture.Connections);
         var service = fixture.CreateService();
         fixture.ObjectType = null;

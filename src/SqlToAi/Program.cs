@@ -150,7 +150,9 @@ internal static class Program
         });
 
         // Security
-        services.AddSingleton<ISecurityGuard, SecurityGuard>();
+        services.AddSingleton<DatabaseAccessCatalog>();
+        services.AddSingleton<IDatabaseAccessCatalog>(sp => sp.GetRequiredService<DatabaseAccessCatalog>());
+        services.AddSingleton<IRefreshableCache>(sp => sp.GetRequiredService<DatabaseAccessCatalog>());
         services.AddSingleton<IAccessLevelProvider, AccessLevelProvider>();
         services.AddSingleton<IReadOnlyGuard, ReadOnlyGuard>();
         services.AddSingleton<IQuerySafetyValidator, QuerySafetyValidator>();

@@ -11,7 +11,6 @@ public sealed class ExplainQueryService : IExplainQueryService
     private readonly IShowplanExecutionService _showplanExecutionService;
     private readonly IShowplanXmlParser _showplanXmlParser;
     private readonly IExplainQueryStatementGuard _statementGuard;
-    private readonly ISecurityGuard _securityGuard;
     private readonly IAccessLevelProvider _accessLevelProvider;
     private readonly SqlToAiOptions _options;
     private readonly DatabaseTargetResolver _targets;
@@ -21,7 +20,6 @@ public sealed class ExplainQueryService : IExplainQueryService
         IShowplanExecutionService showplanExecutionService,
         IShowplanXmlParser showplanXmlParser,
         IExplainQueryStatementGuard statementGuard,
-        ISecurityGuard securityGuard,
         IAccessLevelProvider accessLevelProvider,
         IOptions<SqlToAiOptions> options,
         ILogger<ExplainQueryService> logger)
@@ -29,7 +27,6 @@ public sealed class ExplainQueryService : IExplainQueryService
         _showplanExecutionService = showplanExecutionService ?? throw new ArgumentNullException(nameof(showplanExecutionService));
         _showplanXmlParser = showplanXmlParser ?? throw new ArgumentNullException(nameof(showplanXmlParser));
         _statementGuard = statementGuard ?? throw new ArgumentNullException(nameof(statementGuard));
-        _securityGuard = securityGuard ?? throw new ArgumentNullException(nameof(securityGuard));
         _accessLevelProvider = accessLevelProvider ?? throw new ArgumentNullException(nameof(accessLevelProvider));
         ArgumentNullException.ThrowIfNull(options);
         _options = options.Value;
@@ -66,25 +63,28 @@ public sealed class ExplainQueryService : IExplainQueryService
     {
         ArgumentNullException.ThrowIfNull(target);
 
-        if (!_securityGuard.IsTargetAllowed(target))
-        {
-            return SqlToAiError.SafetyCheckFailed($"Database '{target.QualifiedName}' is blocked by security policies (static whitelist).");
-        }
-
+        // Statement checks need no database access, so they run before the level lookup, which
+        // may have to discover databases on the server.
         var statementValidation = _statementGuard.ValidateStatement(query);
         if (statementValidation.IsFailure)
         {
             return Result<ExplainQueryResult>.Failure(statementValidation.Error);
         }
 
-        var accessLevel = await _accessLevelProvider.GetTargetAccessLevelAsync(target, cancellationToken);
+        var levelResult = await _accessLevelProvider.GetTargetAccessLevelAsync(target, cancellationToken);
+        if (levelResult.IsFailure)
+        {
+            return levelResult.Error;
+        }
+
+        AccessLevel accessLevel = levelResult.Value;
         var accessValidation = _statementGuard.ValidateAccess(target, accessLevel);
         if (accessValidation.IsFailure)
         {
             return Result<ExplainQueryResult>.Failure(accessValidation.Error);
         }
 
-        var showplanResult = await _showplanExecutionService.ExecuteShowplanAsync(target, query, parameters, cancellationToken);
+        var showplanResult = await _showplanExecutionService.ExecuteShowplanAsync(target, accessLevel, query, parameters, cancellationToken);
         if (showplanResult.IsFailure)
         {
             return Result<ExplainQueryResult>.Failure(showplanResult.Error);

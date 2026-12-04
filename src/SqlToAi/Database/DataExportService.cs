@@ -159,12 +159,13 @@ public sealed class DataExportService : IDataExportService
 
         // 9-10. Open connection, stream and atomically finalize file
         return await ExecuteExportAsync(
-            target, effectiveQuery, fullPath, targetDir, fileName, format, effectiveLimit, anonymize, anonymizeResult, request.Parameters, request.Overwrite, cancellationToken)
+            target, accessLevel, effectiveQuery, fullPath, targetDir, fileName, format, effectiveLimit, anonymize, anonymizeResult, request.Parameters, request.Overwrite, cancellationToken)
             .ConfigureAwait(false);
     }
 
     private async Task<Result<DataExportResult>> ExecuteExportAsync(
         DatabaseTargetContext target,
+        AccessLevel accessLevel,
         string query,
         string fullPath,
         string targetDir,
@@ -186,8 +187,8 @@ public sealed class DataExportService : IDataExportService
 
         try
         {
-            connection = _connectionFactory.CreateTargetConnection(target);
-            await PrimaryConnection.OpenTargetAsync(connection, target, cancellationToken).ConfigureAwait(false);
+            connection = _connectionFactory.CreateTargetConnection(target, accessLevel);
+            await PrimaryConnection.OpenTargetAsync(connection, target, accessLevel, cancellationToken).ConfigureAwait(false);
 
             transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken).ConfigureAwait(false);
 
@@ -254,7 +255,7 @@ public sealed class DataExportService : IDataExportService
                             await writer.WriteHeaderAsync(exportColumns, cancellationToken).ConfigureAwait(false);
 
                             var anonCtx = await QueryExecutionService.ResolveAnonymizationContextAsync(
-                                reader, visibleColumns, anonymizeResult, target, _anonymizationRuleProvider, _tokenizationOptions.IsUsable, cancellationToken).ConfigureAwait(false);
+                                reader, visibleColumns, anonymizeResult, target, accessLevel, _anonymizationRuleProvider, _tokenizationOptions.IsUsable, cancellationToken).ConfigureAwait(false);
 
                             var values = new object?[visibleColumns.Length];
                             while (rowCount < effectiveLimit && await reader.ReadAsync(cancellationToken).ConfigureAwait(false))

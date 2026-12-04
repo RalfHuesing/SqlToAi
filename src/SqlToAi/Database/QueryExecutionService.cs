@@ -122,12 +122,13 @@ public sealed partial class QueryExecutionService : IQueryExecutionService, IQue
             : query;
 
         var result = await ExecuteQueryInTransactionAsync(
-            target, effectiveQuery, effectiveLimit, anonymize, writeAllowed, parameters, cancellationToken);
+            target, accessLevel, effectiveQuery, effectiveLimit, anonymize, writeAllowed, parameters, cancellationToken);
         return result.IsSuccess ? result.Value with { AccessLevel = accessLevel } : result;
     }
 
     private async Task<Result<QueryExecutionResult>> ExecuteQueryInTransactionAsync(
         DatabaseTargetContext target,
+        AccessLevel accessLevel,
         string query,
         int effectiveLimit,
         bool anonymize,
@@ -137,8 +138,8 @@ public sealed partial class QueryExecutionService : IQueryExecutionService, IQue
     {
         try
         {
-            await using var connection = _connectionFactory.CreateTargetConnection(target);
-            await PrimaryConnection.OpenTargetAsync(connection, target, cancellationToken);
+            await using var connection = _connectionFactory.CreateTargetConnection(target, accessLevel);
+            await PrimaryConnection.OpenTargetAsync(connection, target, accessLevel, cancellationToken);
 
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
 
@@ -150,7 +151,7 @@ public sealed partial class QueryExecutionService : IQueryExecutionService, IQue
                 baselineTranCount = await TransactionIntegrityGuard.GetTranCountAsync(connection, transaction, _options.CommandTimeoutSeconds, cancellationToken);
                 bool anonymizeResult = anonymize && !SqlColumnReferenceDetector.IsColumnIndependent(query);
                 var execArgs = new QueryBatchExecutionArgs(
-                    connection, transaction, target.QualifiedName, query, effectiveLimit, anonymizeResult, parameters, target);
+                    connection, transaction, target.QualifiedName, query, effectiveLimit, anonymizeResult, parameters, target, accessLevel);
                 result = await ((IQueryBatchExecutor)this).ExecuteBatchAsync(execArgs, cancellationToken);
                 int tranCountAfterExecution = await TransactionIntegrityGuard.GetTranCountAsync(connection, transaction, _options.CommandTimeoutSeconds, cancellationToken);
                 tranCountChanged = tranCountAfterExecution != baselineTranCount;
@@ -260,7 +261,7 @@ public sealed partial class QueryExecutionService : IQueryExecutionService, IQue
                         hasResultSet |= reader.FieldCount > 0;
                         var columns = GetColumnNames(reader);
                         var anonCtx = await ResolveAnonymizationContextAsync(
-                            reader, columns, args.Anonymize, args.Target, cancellationToken);
+                            reader, columns, args.Anonymize, args.Target, args.AccessLevel, cancellationToken);
 
                         while (rowCount < args.RowLimit && await reader.ReadAsync(cancellationToken))
                         {

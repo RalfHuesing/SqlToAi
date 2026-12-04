@@ -18,7 +18,8 @@ internal static class ExplorationRunner
     {
         var resolved = new DatabaseTargetResolver(options).Resolve(ExploreSqlTools.Database);
         if (resolved.IsFailure) return (ExploreSqlTools.Database, AccessLevel.None);
-        return (resolved.Value.QualifiedName, await access.GetTargetAccessLevelAsync(resolved.Value, cancellationToken));
+        var level = await access.GetTargetAccessLevelAsync(resolved.Value, cancellationToken);
+        return (resolved.Value.QualifiedName, level.IsSuccess ? level.Value : AccessLevel.None);
     }
 
     internal static async Task<int> RunAsync(string[] args, string? userRoot = null)

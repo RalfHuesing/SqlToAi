@@ -111,7 +111,7 @@ public sealed class AnonymizationRuleProviderTests
         var server = options.Servers["primary"];
         var target = new DatabaseTargetContext("primary", "RulesDb");
         using var connection = (SqlConnection)SecondaryConnectionBuilder.CreateForOwner(
-            target, server, server.AnonymizationRules, SecondaryConnectionBuilder.AnonymizationRulesApplicationName, new DummyConnectionFactory());
+            target, AccessLevel.ReadOnly, server, server.AnonymizationRules, SecondaryConnectionBuilder.AnonymizationRulesApplicationName, new DummyConnectionFactory());
 
         var builder = new SqlConnectionStringBuilder(connection.ConnectionString);
         Assert.Equal("RulesDb", builder.InitialCatalog);

@@ -25,9 +25,10 @@ internal sealed class ComposedTargetFixture
         Configuration = configuration ?? CreateConfiguration();
         var options = Options.Create(Configuration);
         Factory = new RecordingPhysicalBoundary(options);
-        var security = new SecurityGuard(options);
-        var access = new AccessLevelProvider(options);
-        var safety = new QuerySafetyValidator(security, access, new ReadOnlyGuard());
+        // The production catalog discovers through the level logins; the boundary answers HAS_DBACCESS from the test grants.
+        var catalog = new DatabaseAccessCatalog(Factory, options, NullLogger<DatabaseAccessCatalog>.Instance);
+        var access = new AccessLevelProvider(catalog);
+        var safety = new QuerySafetyValidator(access, new ReadOnlyGuard());
         Vault = new TokenVault();
         var rules = new AnonymizationRuleProvider(Factory, options, NullLogger<AnonymizationRuleProvider>.Instance);
         var anonymizer = new Anonymizer(options, Vault);
@@ -37,22 +38,22 @@ internal sealed class ComposedTargetFixture
         var validation = new QueryValidationService(Factory, safety, options, NullLogger<QueryValidationService>.Instance);
         var script = new ScriptExecutionService(Factory, safety, Query, options, NullLogger<ScriptExecutionService>.Instance);
         var metadata = new MetadataProvider(Factory, options, NullLogger<MetadataProvider>.Instance);
-        var schema = new SchemaService(Factory, security, access, metadata,
+        var schema = new SchemaService(Factory, access, catalog, metadata,
             new AnonymizationPolicyResolver(options, rules), options, NullLogger<SchemaService>.Instance);
         var dependencies = new QueryExecutionDependencies(Factory, safety, options);
         var comparison = new QueryComparisonService(dependencies, NullLogger<QueryComparisonService>.Instance);
         var performance = new PerformanceMeasurementService(dependencies, NullLogger<PerformanceMeasurementService>.Instance);
         var analysis = new DatabaseAnalysisServices(performance, comparison,
             new OptimizationBenchmarkService(comparison, performance, options),
-            new IndexSuggestionService(Factory, security, access, options, NullLogger<IndexSuggestionService>.Instance));
+            new IndexSuggestionService(Factory, access, options, NullLogger<IndexSuggestionService>.Instance));
         var exportData = new DataExportService(Factory, safety, new ReadOnlyGuard(),
             new AnonymizationDependencies(anonymizer, rules, new QueryTokenResolver(Vault, options)),
             options, NullLogger<DataExportService>.Instance);
-        var environment = new EnvironmentService(Factory, security, access, options, NullLogger<EnvironmentService>.Instance);
-        var explainStatementGuard = new ExplainQueryStatementGuard(security, new ReadOnlyGuard());
+        var environment = new EnvironmentService(Factory, access, options, NullLogger<EnvironmentService>.Instance);
+        var explainStatementGuard = new ExplainQueryStatementGuard(new ReadOnlyGuard());
         var showplanExec = new ShowplanExecutionService(Factory, options, NullLogger<ShowplanExecutionService>.Instance);
         var showplanParser = new ShowplanXmlParser(options);
-        Explain = new ExplainQueryService(showplanExec, showplanParser, explainStatementGuard, security, access, options, NullLogger<ExplainQueryService>.Instance);
+        Explain = new ExplainQueryService(showplanExec, showplanParser, explainStatementGuard, access, options, NullLogger<ExplainQueryService>.Instance);
         Dispatcher = new ToolDispatcher(schema, environment, Query, script, validation, Explain, analysis, options,
             NullLogger<ToolDispatcher>.Instance, new SchemaExportService(schema, options, NullLogger<SchemaExportService>.Instance),
             exportData, new CacheRefreshService([rules], options));
@@ -71,14 +72,25 @@ internal sealed class ComposedTargetFixture
         options.Anonymizer.Tokenization.Enabled = true;
         options.Servers["ALPHA"] = new NamedServerOptions
         {
-            Server = sameEndpoint ? "shared.invalid" : "alpha.invalid", IntegratedSecurity = !sameEndpoint,
-            UserId = "synthetic-alpha", Password = "synthetic-alpha-password", ConnectTimeoutSeconds = 7,
+            Server = sameEndpoint ? "shared.invalid" : "alpha.invalid",
+            Logins = new LevelLoginsOptions
+            {
+                ReadOnlyAnonymized = new LevelLoginOptions
+                {
+                    IntegratedSecurity = !sameEndpoint, UserId = "synthetic-alpha", Password = "synthetic-alpha-password"
+                }
+            },
+            ConnectTimeoutSeconds = 7,
             AnonymizationRules = new() { Enabled = true, CacheTtlSeconds = 300 }
         };
         options.Servers["beta"] = new NamedServerOptions
         {
-            Server = sameEndpoint ? "shared.invalid" : "beta.invalid", IntegratedSecurity = false,
-            UserId = "synthetic-beta", Password = "synthetic-beta-password", TrustServerCertificate = true,
+            Server = sameEndpoint ? "shared.invalid" : "beta.invalid",
+            Logins = new LevelLoginsOptions
+            {
+                ReadOnlyAnonymized = new LevelLoginOptions { UserId = "synthetic-beta", Password = "synthetic-beta-password" }
+            },
+            TrustServerCertificate = true,
             ConnectTimeoutSeconds = 19, AnonymizationRules = new() { Enabled = true, CacheTtlSeconds = 300 }
         };
         options.Databases.ReadOnlyAnonymized = ["alpha/SharedDb", "beta/SharedDb"];
@@ -95,6 +107,7 @@ internal sealed class ComposedTargetFixture
         private readonly DatabaseTargetResolver _targets = new(options.Value);
 
         internal ConcurrentQueue<ConnectionObservation> Connections { get; } = new();
+        internal ConcurrentQueue<ConnectionObservation> CatalogConnections { get; } = new();
         internal ConcurrentQueue<CommandObservation> Queries { get; } = new();
         internal ConcurrentDictionary<string, int> RuleLoads { get; } = new(StringComparer.Ordinal);
         internal TaskCompletionSource<string> RuleLoadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -104,34 +117,36 @@ internal sealed class ComposedTargetFixture
             ["alpha/SharedDb"] = true, ["beta/SharedDb"] = false
         };
         internal HashSet<string> FailedRuleSources { get; } = [];
-        internal Dictionary<string, string[]> Catalogs { get; } = new(StringComparer.Ordinal)
-        {
-            ["alpha"] = ["SharedDb", "HiddenDb"], ["beta"] = ["SharedDb", "HiddenDb"]
-        };
         internal OwnerOverlapBarrier? ColdRuleBarrier { get; set; }
 
-        public DbConnection CreateTargetConnection(DatabaseTargetContext target)
+        public DbConnection CreateTargetConnection(DatabaseTargetContext target, AccessLevel level, bool pooling = true)
         {
-            using var physical = _production.CreateTargetConnection(target);
+            using var physical = _production.CreateTargetConnection(target, level, pooling);
             var settings = new SqlConnectionStringBuilder(physical.ConnectionString);
             Connections.Enqueue(new(target.ServerAlias, target, settings));
-            return CreateDouble(target.ServerAlias, target, settings);
+            return CreateDouble(target.ServerAlias, target, level, settings);
         }
 
-        public Result<DbConnection> CreateCatalogConnection(string? serverAlias)
+        public Result<DbConnection> CreateCatalogConnection(string? serverAlias, AccessLevel level)
         {
-            var physical = _production.CreateCatalogConnection(serverAlias);
+            var physical = _production.CreateCatalogConnection(serverAlias, level);
             if (physical.IsFailure) return physical.Error;
             using var connection = physical.Value;
             string owner = _targets.ResolveServerAlias(serverAlias).Value;
             var settings = new SqlConnectionStringBuilder(connection.ConnectionString);
-            Connections.Enqueue(new(owner, null, settings));
-            return CreateDouble(owner, null, settings);
+            CatalogConnections.Enqueue(new(owner, null, settings));
+            return CreateDouble(owner, null, level, settings);
         }
 
-        private FakeDbConnection CreateDouble(string owner, DatabaseTargetContext? target, SqlConnectionStringBuilder settings) =>
+        private string[] AccessibleDatabases(string owner, AccessLevel level) =>
+            [.. options.Value.Databases.For(level)
+                .Select(grant => DatabaseTargetParser.Parse(grant))
+                .Where(parsed => parsed.IsSuccess && string.Equals(parsed.Value.ServerAlias, owner, StringComparison.Ordinal))
+                .Select(parsed => parsed.Value.DatabaseName)];
+
+        private FakeDbConnection CreateDouble(string owner, DatabaseTargetContext? target, AccessLevel level, SqlConnectionStringBuilder settings) =>
             new(connection => new FakeDbCommand(connection, new FakeDbCommandHandlers(
-                ExecuteReaderAsync: (command, ct) => ReadAsync(owner, target, command, ct),
+                ExecuteReaderAsync: (command, ct) => ReadAsync(owner, target, level, command, ct),
                 ExecuteScalar: command => command.CommandText == "SELECT @@TRANCOUNT" ? 1
                     : throw new InvalidOperationException("Unexpected scalar command in composed fixture."),
                 ExecuteNonQuery: command => IsKnownNonQuery(command.CommandText) ? 0
@@ -139,12 +154,13 @@ internal sealed class ComposedTargetFixture
                 new FakeDbConnectionOptions(Database: settings.InitialCatalog, DataSource: settings.DataSource,
                     ServerVersion: "16.0", BeginTransaction: (connection, _) => new FakeDbTransaction(connection)));
 
-        private async Task<DbDataReader> ReadAsync(string owner, DatabaseTargetContext? target, FakeDbCommand command, CancellationToken ct)
+        private async Task<DbDataReader> ReadAsync(string owner, DatabaseTargetContext? target, AccessLevel level, FakeDbCommand command, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
             string sql = command.CommandText;
-            if (target is null && sql == "SELECT name FROM sys.databases WHERE state = 0")
-                return new FakeDbDataReader(["name"], Catalogs[owner].Select(name => new object?[] { name }).ToArray());
+            if (target is null && sql == SqlLevelDatabaseSource.DiscoverySql)
+                return new FakeDbDataReader(["name", "IsSysAdmin"],
+                    AccessibleDatabases(owner, level).Select(name => new object?[] { name, 0 }).ToArray());
             if (target is null) throw new InvalidOperationException("Unexpected catalog command in composed fixture.");
             if (sql.StartsWith("SELECT QUOTENAME(OBJECT_SCHEMA_NAME", StringComparison.Ordinal))
                 return new FakeDbDataReader(["Value"], [["[dbo].[AnonymizationRules]"]]);

@@ -108,12 +108,20 @@ public sealed class QueryComparisonService : IQueryComparisonService
             return safetyResultB.Error;
         }
 
+        // Both queries run on one connection, so they must have been validated at the same level.
+        AccessLevel accessLevel = safetyResultA.Value.AccessLevel;
+        if (safetyResultB.Value.AccessLevel != accessLevel)
+        {
+            return SqlToAiError.SafetyCheckFailed(
+                $"The access level of '{target.QualifiedName}' changed while the comparison was prepared. Retry the request.");
+        }
+
         int effectiveMaxDiff = Math.Clamp(args.MaxDiffRows, 1, _dependencies.QueryExecutionOptions.MaxRowLimit);
 
         try
         {
-            await using var connection = _dependencies.ConnectionFactory.CreateTargetConnection(target);
-            await PrimaryConnection.OpenTargetAsync(connection, target, cancellationToken);
+            await using var connection = _dependencies.ConnectionFactory.CreateTargetConnection(target, accessLevel);
+            await PrimaryConnection.OpenTargetAsync(connection, target, accessLevel, cancellationToken);
 
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
 

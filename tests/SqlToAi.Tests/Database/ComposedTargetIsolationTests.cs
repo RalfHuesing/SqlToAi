@@ -33,7 +33,7 @@ public sealed class ComposedTargetIsolationTests
             _exemptions.Add($"{serverAlias}/{databaseName}:{columnName}");
         }
 
-        public Task<bool> IsExcludedAsync(DatabaseTargetContext target, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default)
+        public Task<bool> IsExcludedAsync(DatabaseTargetContext target, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default, AccessLevel accessLevel = AccessLevel.None)
         {
             bool isExempt = _exemptions.Contains($"{target.ServerAlias}/{target.DatabaseName}:{columnName}");
             return Task.FromResult(isExempt);
@@ -77,11 +77,10 @@ public sealed class ComposedTargetIsolationTests
         factory.OpenBarrier = barrier;
 
         var opts = Options.Create(options);
-        var security = new SecurityGuard(opts);
         var access = new GrantsAccessLevelProvider(options);
         var vault = new TokenVault();
         var tokenResolver = new QueryTokenResolver(vault, opts);
-        var validator = new QuerySafetyValidator(security, access, new ReadOnlyGuard());
+        var validator = new QuerySafetyValidator(access, new ReadOnlyGuard());
 
         var ruleProvider = new ConfigurableRuleProvider();
         ruleProvider.AddExemption("alpha", "InventoryDb", "ExemptValue");
@@ -177,9 +176,8 @@ public sealed class ComposedTargetIsolationTests
 
         var factory = new TargetRowsConnectionFactory(rowsByTarget);
         var opts = Options.Create(options);
-        var security = new SecurityGuard(opts);
         var access = new GrantsAccessLevelProvider(options);
-        var validator = new QuerySafetyValidator(security, access, new ReadOnlyGuard());
+        var validator = new QuerySafetyValidator(access, new ReadOnlyGuard());
         var vault = new TokenVault();
         var execution = new QueryExecutionService(
             factory,
@@ -232,9 +230,8 @@ public sealed class ComposedTargetIsolationTests
 
         var factory = new TargetRowsConnectionFactory(rowsByTarget);
         var opts = Options.Create(options);
-        var security = new SecurityGuard(opts);
         var access = new GrantsAccessLevelProvider(options);
-        var validator = new QuerySafetyValidator(security, access, new ReadOnlyGuard());
+        var validator = new QuerySafetyValidator(access, new ReadOnlyGuard());
         var vault = new TokenVault();
         var execution = new QueryExecutionService(
             factory,
@@ -253,7 +250,8 @@ public sealed class ComposedTargetIsolationTests
 
         // Access level check
         var accessLevel = await access.GetTargetAccessLevelAsync(targetResult.Value, Token);
-        Assert.Equal(AccessLevel.ReadOnly, accessLevel);
+        Assert.True(accessLevel.IsSuccess);
+        Assert.Equal(AccessLevel.ReadOnly, accessLevel.Value);
 
         // Query execution check
         var queryResult = await execution.ExecuteQueryAsync(qualifiedTarget, "SELECT Value FROM T", null, Token);
@@ -279,11 +277,10 @@ public sealed class ComposedTargetIsolationTests
 
         var factory = new TargetRowsConnectionFactory([]);
         var opts = Options.Create(options);
-        var security = new SecurityGuard(opts);
         var access = new GrantsAccessLevelProvider(options);
         var metadata = new MetadataProvider(factory, opts, NullLogger<MetadataProvider>.Instance);
         var policy = new AlwaysAllowPolicyResolver();
-        var schema = new SchemaService(factory, security, access, metadata, policy, opts, NullLogger<SchemaService>.Instance);
+        var schema = new SchemaService(factory, access, TestAccess.Catalog(options), metadata, policy, opts, NullLogger<SchemaService>.Instance);
 
         var result = schema.ListServers();
 

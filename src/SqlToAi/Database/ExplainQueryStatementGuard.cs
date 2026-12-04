@@ -7,12 +7,10 @@ namespace SqlToAi.Database;
 
 public sealed class ExplainQueryStatementGuard : IExplainQueryStatementGuard
 {
-    private readonly ISecurityGuard _securityGuard;
     private readonly IReadOnlyGuard _readOnlyGuard;
 
-    public ExplainQueryStatementGuard(ISecurityGuard securityGuard, IReadOnlyGuard readOnlyGuard)
+    public ExplainQueryStatementGuard(IReadOnlyGuard readOnlyGuard)
     {
-        _securityGuard = securityGuard ?? throw new ArgumentNullException(nameof(securityGuard));
         _readOnlyGuard = readOnlyGuard ?? throw new ArgumentNullException(nameof(readOnlyGuard));
     }
 
@@ -20,17 +18,7 @@ public sealed class ExplainQueryStatementGuard : IExplainQueryStatementGuard
     {
         ArgumentNullException.ThrowIfNull(target);
 
-        if (!_securityGuard.IsTargetAllowed(target))
-        {
-            return SqlToAiError.SafetyCheckFailed($"Database '{target.QualifiedName}' is blocked by security policies (static whitelist).");
-        }
-
-        if (accessLevel == AccessLevel.None)
-        {
-            return SqlToAiError.SafetyCheckFailed($"Database '{target.QualifiedName}' access was denied (AccessLevel: None).");
-        }
-
-        return Result.Success();
+        return accessLevel == AccessLevel.None ? AccessDenied.Error(target) : Result.Success();
     }
 
     public Result ValidateStatement(string query)

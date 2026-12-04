@@ -10,10 +10,7 @@ namespace SqlToAi.Tests.Database;
 
 internal sealed class AlwaysExcludeRuleProvider : IAnonymizationRuleProvider
 {
-    public Task<bool> IsExcludedAsync(string databaseName, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default)
-        => Task.FromResult(true);
-
-    public Task<bool> IsExcludedAsync(SqlToAi.Domain.DatabaseTargetContext target, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default)
+    public Task<bool> IsExcludedAsync(SqlToAi.Domain.DatabaseTargetContext target, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default, AccessLevel accessLevel = AccessLevel.None)
         => Task.FromResult(true);
 }
 
@@ -21,15 +18,12 @@ internal sealed class ColumnNameRuleProvider(string excludedColumn) : IAnonymiza
 {
     public List<(string Schema, string Table, string Column)> Lookups { get; } = [];
 
-    public Task<bool> IsExcludedAsync(string databaseName, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default)
-    {
-        Lookups.Add((schemaName, tableName, columnName));
-        return Task.FromResult(string.Equals(columnName, excludedColumn, StringComparison.OrdinalIgnoreCase));
-    }
+    public List<AccessLevel> Levels { get; } = [];
 
-    public Task<bool> IsExcludedAsync(SqlToAi.Domain.DatabaseTargetContext target, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default)
+    public Task<bool> IsExcludedAsync(SqlToAi.Domain.DatabaseTargetContext target, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default, AccessLevel accessLevel = AccessLevel.None)
     {
         Lookups.Add((schemaName, tableName, columnName));
+        Levels.Add(accessLevel);
         return Task.FromResult(string.Equals(columnName, excludedColumn, StringComparison.OrdinalIgnoreCase));
     }
 }
@@ -44,10 +38,7 @@ internal sealed class ColumnNameRuleProvider(string excludedColumn) : IAnonymiza
 /// </summary>
 internal sealed class SchemaScopedRuleProvider(string excludedSchema) : IAnonymizationRuleProvider
 {
-    public Task<bool> IsExcludedAsync(string databaseName, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default)
-        => Task.FromResult(string.Equals(schemaName, excludedSchema, StringComparison.OrdinalIgnoreCase));
-
-    public Task<bool> IsExcludedAsync(SqlToAi.Domain.DatabaseTargetContext target, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default)
+    public Task<bool> IsExcludedAsync(SqlToAi.Domain.DatabaseTargetContext target, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default, AccessLevel accessLevel = AccessLevel.None)
         => Task.FromResult(string.Equals(schemaName, excludedSchema, StringComparison.OrdinalIgnoreCase));
 }
 
@@ -108,11 +99,18 @@ internal sealed class FakeQuerySafetyValidator : IQuerySafetyValidator
     /// checks) so the service-level tests don't have to re-implement any of the checks.
     /// </summary>
     public FakeQuerySafetyValidator(
-        ISecurityGuard securityGuard,
         IAccessLevelProvider accessLevelProvider,
         IReadOnlyGuard readOnlyGuard)
     {
-        _delegate = new QuerySafetyValidator(securityGuard, accessLevelProvider, readOnlyGuard);
+        _delegate = new QuerySafetyValidator(accessLevelProvider, readOnlyGuard);
+    }
+
+    public FakeQuerySafetyValidator(
+        FakeSecurityGuard targetAllowance,
+        IAccessLevelProvider accessLevelProvider,
+        IReadOnlyGuard readOnlyGuard)
+        : this(targetAllowance.Apply(accessLevelProvider), readOnlyGuard)
+    {
     }
 
     /// <summary>Convenience overload for tests that don't care which access level the pipeline
@@ -135,11 +133,6 @@ internal sealed class FakeQuerySafetyValidator : IQuerySafetyValidator
         _fixedFailure = error;
     }
 
-    /// <summary>
-    /// Factory method building a <see cref="FakeQuerySafetyValidator"/> with the specified
-    /// security parameters, wrapping <see cref="FakeSecurityGuard"/>, <see cref="FakeAccessLevelProvider"/>,
-    /// and <see cref="ReadOnlyGuard"/> or fixed error.
-    /// </summary>
     public static FakeQuerySafetyValidator Create(
         bool isAllowed = true,
         AccessLevel accessLevel = AccessLevel.ReadOnly,
@@ -243,20 +236,20 @@ internal sealed class MockQueryConnectionFactory(MockQueryRowConfig? config = nu
 
     public List<bool> RequestedPoolings { get; } = [];
 
-    public System.Data.Common.DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target)
-        => CreateTargetConnection(target, pooling: true);
+    public List<AccessLevel> RequestedLevels { get; } = [];
 
-    public System.Data.Common.DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target, bool pooling)
+    public System.Data.Common.DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target, AccessLevel level, bool pooling = true)
     {
         CreatedTargets.Add(target);
         RequestedPoolings.Add(pooling);
+        RequestedLevels.Add(level);
         // The mock emulates the physical endpoint: the connection's Database is the raw
         // physical database name, never the qualified caller target.
         LastConnection = BuildConnection(_config, target.DatabaseName);
         return LastConnection;
     }
 
-    public SqlToAi.Domain.Result<System.Data.Common.DbConnection> CreateCatalogConnection(string? serverAlias)
+    public SqlToAi.Domain.Result<System.Data.Common.DbConnection> CreateCatalogConnection(string? serverAlias, AccessLevel level)
         => SqlToAi.Domain.Result<System.Data.Common.DbConnection>.Failure(
             SqlToAiError.InvalidParameters("Catalog connections are not supported by this mock."));
 

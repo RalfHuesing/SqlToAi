@@ -72,7 +72,7 @@ public sealed class SchemaDiscoveryTests
         var factory = new ReaderConnectionFactory(_ => throw new InvalidOperationException("fixed discovery failure"));
         var deniedService = BuildService(factory, allowed: false);
         var denied = await deniedService.GetExportObjectsAsync(TestConstants.QualifiedDatabaseName, TestContext.Current.CancellationToken);
-        Assert.Equal(SqlToAiError.SafetyCheckFailed($"Database '{TestConstants.QualifiedDatabaseName}' is blocked by security policies (static whitelist)."), denied.Error);
+        Assert.Equal(SqlToAiError.SafetyCheckFailed($"Database '{TestConstants.QualifiedDatabaseName}' is blocked by security policies (AccessLevel: None)."), denied.Error);
         Assert.Equal(0, factory.ConnectionCount);
 
         var failed = await BuildService(factory).GetExportObjectsAsync(TestConstants.QualifiedDatabaseName, TestContext.Current.CancellationToken);
@@ -157,7 +157,7 @@ public sealed class SchemaDiscoveryTests
 
         trigger = trigger with { Parent = new SchemaObjectIdentity(1, "sales", "Orders", SchemaObjectKind.Table) };
         var denied = await BuildService(factory, allowed: false).GetExportTriggerDefinitionAsync(TestConstants.QualifiedDatabaseName, trigger, TestContext.Current.CancellationToken);
-        Assert.Equal(SqlToAiError.SafetyCheckFailed($"Database '{TestConstants.QualifiedDatabaseName}' is blocked by security policies (static whitelist)."), denied.Error);
+        Assert.Equal(SqlToAiError.SafetyCheckFailed($"Database '{TestConstants.QualifiedDatabaseName}' is blocked by security policies (AccessLevel: None)."), denied.Error);
         Assert.Equal(0, factory.CommandCount);
         var failed = await service.GetExportTriggerDefinitionAsync(TestConstants.QualifiedDatabaseName, trigger, TestContext.Current.CancellationToken);
         Assert.Equal(SqlToAiError.QueryError("fixed trigger failure"), failed.Error);
@@ -299,7 +299,7 @@ public sealed class SchemaDiscoveryTests
         var service = BuildService(factory, allowed: false);
         var search = await service.SearchObjectsAsync(TestConstants.QualifiedDatabaseName, "cust", cancellationToken: TestContext.Current.CancellationToken);
         var trigger = await service.GetTriggerDefinitionAsync(TestConstants.QualifiedDatabaseName, "sales.Customers", "Audit", TestContext.Current.CancellationToken);
-        var expected = SqlToAiError.SafetyCheckFailed($"Database '{TestConstants.QualifiedDatabaseName}' is blocked by security policies (static whitelist).");
+        var expected = SqlToAiError.SafetyCheckFailed($"Database '{TestConstants.QualifiedDatabaseName}' is blocked by security policies (AccessLevel: None).");
         Assert.Equal(expected, search.Error);
         Assert.Equal(expected, trigger.Error);
         Assert.Equal(0, factory.ConnectionCount);
@@ -310,8 +310,8 @@ public sealed class SchemaDiscoveryTests
         var options = new SqlToAiOptions().WithNamedServers(TestTargets.ServerAlias);
         if (allowed) options.Databases.SchemaOnly = [TestConstants.QualifiedDatabaseName];
         var boundOptions = Options.Create(options);
-        return new SchemaService(factory, new SecurityGuard(boundOptions),
-            new AccessLevelProvider(boundOptions),
+        var catalog = TestAccess.Catalog(options);
+        return new SchemaService(factory, new AccessLevelProvider(catalog), catalog,
             new MetadataProvider(factory, boundOptions, NullLogger<MetadataProvider>.Instance),
             new AlwaysAllowPolicyResolver(), boundOptions, NullLogger<SchemaService>.Instance);
     }
@@ -321,8 +321,8 @@ public sealed class SchemaDiscoveryTests
 
     private sealed class ReaderConnectionFactory(Func<FakeDbCommand, DbDataReader> reader) : IDatabaseConnectionFactory
     {
-        public DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target) => CreateConnection(target.DatabaseName);
-        public SqlToAi.Domain.Result<System.Data.Common.DbConnection> CreateCatalogConnection(string? serverAlias) => throw new NotSupportedException();
+        public DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Domain.AccessLevel level, bool pooling = true) => CreateConnection(target.DatabaseName);
+        public SqlToAi.Domain.Result<System.Data.Common.DbConnection> CreateCatalogConnection(string? serverAlias, SqlToAi.Domain.AccessLevel level) => throw new NotSupportedException();
 
         public int ConnectionCount { get; private set; }
         public int CommandCount { get; private set; }

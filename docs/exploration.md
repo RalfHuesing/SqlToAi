@@ -35,7 +35,7 @@ Relative metadata SQL paths and configured log destinations resolve from the sam
 
 The manifest evaluates the same `primary/DemoDB` target used by the scenario, independently of server key order or casing. If `primary` is not configured, its manifest access level is `None`; calls record the ordinary unknown-target errors.
 
-The main template denies every database. For the baseline, deliberately configure `primary/DemoDB` in an access list; the separate fictional demo example grants `ReadWrite` to `test/DemoDB`, so its SELECT-only script can report `ReadWriteAtomic` when those values are copied into the user file. There is no exploration-level mutation guard or automatic access override. Review new scenarios' inputs accordingly. The normal application access checks and guards apply; index suggestions are only read, never executed. A different DemoDB schema or permissions can produce useful error observations rather than a failed scenario.
+The main template configures no level login and therefore denies every database. For the baseline, deliberately configure a level login that can access `primary/DemoDB`; the separate fictional demo example configures a `ReadWrite` login for `test/DemoDB`, so its SELECT-only script can report `ReadWriteAtomic` when those values are copied into the user file. There is no exploration-level mutation guard or automatic access override. Review new scenarios' inputs accordingly. The normal application access checks and guards apply; index suggestions are only read, never executed. A different DemoDB schema or permissions can produce useful error observations rather than a failed scenario.
 
 ## Artifacts
 

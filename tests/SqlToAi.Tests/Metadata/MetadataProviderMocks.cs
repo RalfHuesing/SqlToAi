@@ -5,8 +5,8 @@ namespace SqlToAi.Tests.Metadata;
 
 internal sealed class DummyConnectionFactory : SqlToAi.Database.IDatabaseConnectionFactory
 {
-    public DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target) => CreateConnection(target.DatabaseName);
-    public SqlToAi.Domain.Result<DbConnection> CreateCatalogConnection(string? serverAlias) => throw new NotSupportedException();
+    public DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Domain.AccessLevel level, bool pooling = true) => CreateConnection(target.DatabaseName);
+    public SqlToAi.Domain.Result<DbConnection> CreateCatalogConnection(string? serverAlias, SqlToAi.Domain.AccessLevel level) => throw new NotSupportedException();
 
     private readonly DbConnection? _connectionToReturn;
     public int ConnectionCreatedCount { get; private set; }

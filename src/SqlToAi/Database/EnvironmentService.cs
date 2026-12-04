@@ -32,7 +32,6 @@ public sealed class EnvironmentService : IEnvironmentService
         """;
 
     private readonly IDatabaseConnectionFactory _connectionFactory;
-    private readonly ISecurityGuard _securityGuard;
     private readonly IAccessLevelProvider _accessLevelProvider;
     private readonly SqlToAiOptions _options;
     private readonly DatabaseTargetResolver _targets;
@@ -40,13 +39,11 @@ public sealed class EnvironmentService : IEnvironmentService
 
     public EnvironmentService(
         IDatabaseConnectionFactory connectionFactory,
-        ISecurityGuard securityGuard,
         IAccessLevelProvider accessLevelProvider,
         IOptions<SqlToAiOptions> options,
         ILogger<EnvironmentService> logger)
     {
         _connectionFactory = connectionFactory ?? throw new ArgumentNullException(nameof(connectionFactory));
-        _securityGuard = securityGuard ?? throw new ArgumentNullException(nameof(securityGuard));
         _accessLevelProvider = accessLevelProvider ?? throw new ArgumentNullException(nameof(accessLevelProvider));
         ArgumentNullException.ThrowIfNull(options);
         _options = options.Value;
@@ -81,21 +78,22 @@ public sealed class EnvironmentService : IEnvironmentService
     {
         ArgumentNullException.ThrowIfNull(target);
 
-        if (!_securityGuard.IsTargetAllowed(target))
+        var levelResult = await _accessLevelProvider.GetTargetAccessLevelAsync(target, cancellationToken);
+        if (levelResult.IsFailure)
         {
-            return SqlToAiError.SafetyCheckFailed($"Database '{target.QualifiedName}' is blocked by security policies (static whitelist).");
+            return levelResult.Error;
         }
 
-        var accessLevel = await _accessLevelProvider.GetTargetAccessLevelAsync(target, cancellationToken);
+        AccessLevel accessLevel = levelResult.Value;
         if (accessLevel == AccessLevel.None)
         {
-            return SqlToAiError.SafetyCheckFailed($"Database '{target.QualifiedName}' access was denied (AccessLevel: None).");
+            return AccessDenied.Error(target);
         }
 
         try
         {
-            await using var connection = _connectionFactory.CreateTargetConnection(target);
-            await PrimaryConnection.OpenTargetAsync(connection, target, cancellationToken);
+            await using var connection = _connectionFactory.CreateTargetConnection(target, accessLevel);
+            await PrimaryConnection.OpenTargetAsync(connection, target, accessLevel, cancellationToken);
 
             await using var command = connection.CreateCommand();
             command.CommandText = MetadataQuery;

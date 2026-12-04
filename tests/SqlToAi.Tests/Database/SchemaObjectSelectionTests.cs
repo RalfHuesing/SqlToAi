@@ -230,8 +230,8 @@ public sealed class SchemaObjectSelectionTests
 
     internal sealed class CatalogFactory(IReadOnlyList<CatalogObject> objects, bool caseSensitive = true) : IDatabaseConnectionFactory
     {
-        public DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target) => CreateConnection(target.DatabaseName);
-        public SqlToAi.Domain.Result<System.Data.Common.DbConnection> CreateCatalogConnection(string? serverAlias) => throw new NotSupportedException();
+        public DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Domain.AccessLevel level, bool pooling = true) => CreateConnection(target.DatabaseName);
+        public SqlToAi.Domain.Result<System.Data.Common.DbConnection> CreateCatalogConnection(string? serverAlias, SqlToAi.Domain.AccessLevel level) => throw new NotSupportedException();
 
         public List<string> Commands { get; } = [];
         public List<string> Names { get; } = [];
@@ -244,8 +244,8 @@ public sealed class SchemaObjectSelectionTests
             if (allowed) options.Databases.SchemaOnly = [TestConstants.QualifiedDatabaseName];
             if (excluded) options.Servers[TestTargets.ServerAlias].ExcludedDatabases = ["DemoDB"];
             var bound = Options.Create(options);
-            return new SchemaService(this, new SecurityGuard(bound),
-                new AccessLevelProvider(this, bound, NullLogger<AccessLevelProvider>.Instance),
+            var catalog = TestAccess.Catalog(options);
+            return new SchemaService(this, new AccessLevelProvider(catalog), catalog,
                 new MetadataProvider(this, bound, NullLogger<MetadataProvider>.Instance),
                 new AlwaysAllowPolicyResolver(), bound, NullLogger<SchemaService>.Instance);
         }

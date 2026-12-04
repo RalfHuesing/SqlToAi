@@ -17,7 +17,6 @@ public sealed class SecondaryConnectionBuilderOwnerTests
     private static NamedServerOptions BuildOwner(string endpoint = "primary-host") => new()
     {
         Server = endpoint,
-        IntegratedSecurity = true,
         TrustServerCertificate = false,
         ConnectTimeoutSeconds = 30
     };
@@ -34,14 +33,14 @@ public sealed class SecondaryConnectionBuilderOwnerTests
         public List<string> TargetDatabases { get; } = [];
         public List<string> TargetAliases { get; } = [];
 
-        public DbConnection CreateTargetConnection(DatabaseTargetContext target)
+        public DbConnection CreateTargetConnection(DatabaseTargetContext target, AccessLevel level, bool pooling = true)
         {
             TargetAliases.Add(target.ServerAlias);
             TargetDatabases.Add(target.DatabaseName);
             return MockConnection.Create();
         }
 
-        public Result<DbConnection> CreateCatalogConnection(string? serverAlias) => throw new NotSupportedException();
+        public Result<DbConnection> CreateCatalogConnection(string? serverAlias, AccessLevel level) => throw new NotSupportedException();
 
         public DbConnection CreateConnection(string? databaseName = null) => throw new NotSupportedException();
     }
@@ -165,7 +164,7 @@ public sealed class SecondaryConnectionBuilderOwnerTests
         var fallback = new CountingFallbackFactory();
 
         using var connection = SecondaryConnectionBuilder.CreateForOwner(
-            Target("AppDb"), owner, provider, SecondaryConnectionBuilder.MetadataApplicationName, fallback);
+            Target("AppDb"), AccessLevel.ReadOnly, owner, provider, SecondaryConnectionBuilder.MetadataApplicationName, fallback);
 
         Assert.Equal(["AppDb"], fallback.TargetDatabases);
         Assert.Equal(["test"], fallback.TargetAliases);
@@ -179,7 +178,7 @@ public sealed class SecondaryConnectionBuilderOwnerTests
         var fallback = new CountingFallbackFactory();
 
         using var connection = SecondaryConnectionBuilder.CreateForOwner(
-            Target("AppDb"), owner, provider, SecondaryConnectionBuilder.MetadataApplicationName, fallback);
+            Target("AppDb"), AccessLevel.ReadOnly, owner, provider, SecondaryConnectionBuilder.MetadataApplicationName, fallback);
 
         Assert.Equal(["MetaDb"], fallback.TargetDatabases);
         Assert.Equal(["test"], fallback.TargetAliases);
@@ -202,7 +201,7 @@ public sealed class SecondaryConnectionBuilderOwnerTests
         var fallback = new CountingFallbackFactory();
 
         using DbConnection connection = SecondaryConnectionBuilder.CreateForOwner(
-            Target("AppDb"), owner, provider, SecondaryConnectionBuilder.AnonymizationRulesApplicationName, fallback);
+            Target("AppDb"), AccessLevel.ReadOnly, owner, provider, SecondaryConnectionBuilder.AnonymizationRulesApplicationName, fallback);
 
         var sqlConnection = Assert.IsType<SqlConnection>(connection);
         var builder = new SqlConnectionStringBuilder(sqlConnection.ConnectionString);
@@ -225,7 +224,7 @@ public sealed class SecondaryConnectionBuilderOwnerTests
         var fallback = new CountingFallbackFactory();
 
         using var connection = SecondaryConnectionBuilder.CreateForOwner(
-            Target("AppDb"), owner, provider, SecondaryConnectionBuilder.MetadataApplicationName, fallback);
+            Target("AppDb"), AccessLevel.ReadOnly, owner, provider, SecondaryConnectionBuilder.MetadataApplicationName, fallback);
 
         Assert.Equal([rawDatabaseName], fallback.TargetDatabases);
         Assert.Equal(["test"], fallback.TargetAliases);
@@ -245,7 +244,7 @@ public sealed class SecondaryConnectionBuilderOwnerTests
         var fallback = new CountingFallbackFactory();
 
         using DbConnection connection = SecondaryConnectionBuilder.CreateForOwner(
-            Target("AppDb"), owner, provider, SecondaryConnectionBuilder.AnonymizationRulesApplicationName, fallback);
+            Target("AppDb"), AccessLevel.ReadOnly, owner, provider, SecondaryConnectionBuilder.AnonymizationRulesApplicationName, fallback);
 
         var builder = new SqlConnectionStringBuilder(((SqlConnection)connection).ConnectionString);
         Assert.True(builder.IntegratedSecurity);
@@ -261,7 +260,7 @@ public sealed class SecondaryConnectionBuilderOwnerTests
         var fallback = new CountingFallbackFactory();
 
         Assert.Throws<InvalidOperationException>(() => SecondaryConnectionBuilder.CreateForOwner(
-            Target("AppDb"), owner, provider, SecondaryConnectionBuilder.AnonymizationRulesApplicationName, fallback));
+            Target("AppDb"), AccessLevel.ReadOnly, owner, provider, SecondaryConnectionBuilder.AnonymizationRulesApplicationName, fallback));
 
         Assert.Empty(fallback.TargetDatabases);
     }
@@ -281,7 +280,7 @@ public sealed class SecondaryConnectionBuilderOwnerTests
         var fallback = new CountingFallbackFactory();
 
         using DbConnection connection = SecondaryConnectionBuilder.CreateForOwner(
-            Target("AppDb"), owner, provider, SecondaryConnectionBuilder.AnonymizationRulesApplicationName, fallback);
+            Target("AppDb"), AccessLevel.ReadOnly, owner, provider, SecondaryConnectionBuilder.AnonymizationRulesApplicationName, fallback);
 
         var builder = new SqlConnectionStringBuilder(((SqlConnection)connection).ConnectionString);
         Assert.Equal("rules-host", builder.DataSource);
@@ -299,7 +298,7 @@ public sealed class SecondaryConnectionBuilderOwnerTests
         var fallback = new CountingFallbackFactory();
 
         using var connection = SecondaryConnectionBuilder.CreateForOwner(
-            Target(rawDatabaseName), owner, provider, SecondaryConnectionBuilder.MetadataApplicationName, fallback);
+            Target(rawDatabaseName), AccessLevel.ReadOnly, owner, provider, SecondaryConnectionBuilder.MetadataApplicationName, fallback);
 
         Assert.Equal([rawDatabaseName], fallback.TargetDatabases);
     }

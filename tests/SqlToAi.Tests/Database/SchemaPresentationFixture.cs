@@ -14,12 +14,14 @@ namespace SqlToAi.Tests.Database;
 internal sealed class SchemaPresentationFixture : IDatabaseConnectionFactory, IMetadataProvider, IAnonymizationRuleProvider
 {
     public List<DatabaseTargetContext> Targets { get; } = [];
-    public DbConnection CreateTargetConnection(DatabaseTargetContext target)
+    public List<AccessLevel> RequestedLevels { get; } = [];
+    public DbConnection CreateTargetConnection(DatabaseTargetContext target, AccessLevel level, bool pooling = true)
     {
         Targets.Add(target);
+        RequestedLevels.Add(level);
         return CreateConnection(target.DatabaseName);
     }
-    public SqlToAi.Domain.Result<System.Data.Common.DbConnection> CreateCatalogConnection(string? serverAlias) => throw new NotSupportedException();
+    public SqlToAi.Domain.Result<System.Data.Common.DbConnection> CreateCatalogConnection(string? serverAlias, AccessLevel level) => throw new NotSupportedException();
 
     public string? ObjectType { get; set; } = "U";
     public string? Definition { get; set; } = "-- SQL comment: run sql_get_schema\nCREATE VIEW sales.Overview AS SELECT Email FROM sales.Customers;";
@@ -37,6 +39,9 @@ internal sealed class SchemaPresentationFixture : IDatabaseConnectionFactory, IM
     public int RuleCalls { get; private set; }
     public int Connections { get; private set; }
     public int PolicyCalls { get; private set; }
+    public List<AccessLevel> MetadataLevels { get; } = [];
+    public List<AccessLevel> RuleLevels { get; } = [];
+    public List<AccessLevel> PolicyLevels { get; } = [];
 
     public SchemaService CreateService(bool allowed = true, string databaseName = TestConstants.QualifiedDatabaseName)
     {
@@ -46,8 +51,8 @@ internal sealed class SchemaPresentationFixture : IDatabaseConnectionFactory, IM
         options.Servers[TestTargets.ServerAlias].AnonymizationRules.Enabled = true;
         var bound = Options.Create(options);
         var policy = new TrackingPolicy(this, new AnonymizationPolicyResolver(bound, this));
-        return new SchemaService(this, new SecurityGuard(bound),
-            new AccessLevelProvider(this, bound, NullLogger<AccessLevelProvider>.Instance),
+        var catalog = TestAccess.Catalog(options);
+        return new SchemaService(this, new AccessLevelProvider(catalog), catalog,
             this, policy, bound, NullLogger<SchemaService>.Instance);
     }
 
@@ -114,28 +119,31 @@ internal sealed class SchemaPresentationFixture : IDatabaseConnectionFactory, IM
         throw new InvalidOperationException($"Unexpected query: {sql}");
     }
 
-    public Task<string?> GetTableDescriptionAsync(SqlToAi.Domain.DatabaseTargetContext target, string tableName, CancellationToken cancellationToken = default)
+    public Task<string?> GetTableDescriptionAsync(SqlToAi.Domain.DatabaseTargetContext target, string tableName, CancellationToken cancellationToken = default, AccessLevel accessLevel = AccessLevel.None)
     {
         MetadataCalls++;
+        MetadataLevels.Add(accessLevel);
         if (RejectEnrichment) throw new InvalidOperationException("Metadata must not be called");
         return Task.FromResult<string?>("Fixed table description");
     }
 
-    public Task<IReadOnlyDictionary<string, string>> GetColumnDescriptionsAsync(SqlToAi.Domain.DatabaseTargetContext target, string tableName, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyDictionary<string, string>> GetColumnDescriptionsAsync(SqlToAi.Domain.DatabaseTargetContext target, string tableName, CancellationToken cancellationToken = default, AccessLevel accessLevel = AccessLevel.None)
     {
         MetadataCalls++;
+        MetadataLevels.Add(accessLevel);
         if (RejectEnrichment) throw new InvalidOperationException("Metadata must not be called");
         return Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>(StringComparer.Ordinal) { ["Email"] = "Fixed column description" });
     }
 
-    public Task<string?> GetTableDescriptionAsync(SqlToAi.Domain.DatabaseTargetContext target, SchemaObjectIdentity identity, CancellationToken cancellationToken = default)
-        => GetTableDescriptionAsync(target, identity.DisplayName, cancellationToken);
+    public Task<string?> GetTableDescriptionAsync(SqlToAi.Domain.DatabaseTargetContext target, SchemaObjectIdentity identity, CancellationToken cancellationToken = default, AccessLevel accessLevel = AccessLevel.None)
+        => GetTableDescriptionAsync(target, identity.DisplayName, cancellationToken, accessLevel);
 
-    public Task<IReadOnlyDictionary<string, string>> GetColumnDescriptionsAsync(SqlToAi.Domain.DatabaseTargetContext target, SchemaObjectIdentity identity, CancellationToken cancellationToken = default)
-        => GetColumnDescriptionsAsync(target, identity.DisplayName, cancellationToken);
+    public Task<IReadOnlyDictionary<string, string>> GetColumnDescriptionsAsync(SqlToAi.Domain.DatabaseTargetContext target, SchemaObjectIdentity identity, CancellationToken cancellationToken = default, AccessLevel accessLevel = AccessLevel.None)
+        => GetColumnDescriptionsAsync(target, identity.DisplayName, cancellationToken, accessLevel);
 
-    public Task<bool> IsExcludedAsync(SqlToAi.Domain.DatabaseTargetContext target, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default)
+    public Task<bool> IsExcludedAsync(SqlToAi.Domain.DatabaseTargetContext target, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default, AccessLevel accessLevel = AccessLevel.None)
     {
+        RuleLevels.Add(accessLevel);
         RuleCalls++;
         if (RejectEnrichment) throw new InvalidOperationException("Rules must not be called");
         return Task.FromResult(false);
@@ -145,18 +153,20 @@ internal sealed class SchemaPresentationFixture : IDatabaseConnectionFactory, IM
     {
         public bool IsTokenizationActive => inner.IsTokenizationActive;
 
-        public Task<bool> WillAnonymizeAsync(SqlToAi.Domain.DatabaseTargetContext target, string tableName, string columnName, CancellationToken cancellationToken = default)
+        public Task<bool> WillAnonymizeAsync(SqlToAi.Domain.DatabaseTargetContext target, AccessLevel accessLevel, string tableName, string columnName, CancellationToken cancellationToken = default)
         {
             fixture.PolicyCalls++;
+            fixture.PolicyLevels.Add(accessLevel);
             if (fixture.RejectEnrichment) throw new InvalidOperationException("Policy must not be called");
-            return inner.WillAnonymizeAsync(target, tableName, columnName, cancellationToken);
+            return inner.WillAnonymizeAsync(target, accessLevel, tableName, columnName, cancellationToken);
         }
 
-        public Task<bool> WillAnonymizeAsync(SqlToAi.Domain.DatabaseTargetContext target, SchemaObjectIdentity identity, string columnName, CancellationToken cancellationToken = default)
+        public Task<bool> WillAnonymizeAsync(SqlToAi.Domain.DatabaseTargetContext target, AccessLevel accessLevel, SchemaObjectIdentity identity, string columnName, CancellationToken cancellationToken = default)
         {
             fixture.PolicyCalls++;
+            fixture.PolicyLevels.Add(accessLevel);
             if (fixture.RejectEnrichment) throw new InvalidOperationException("Policy must not be called");
-            return inner.WillAnonymizeAsync(target, identity, columnName, cancellationToken);
+            return inner.WillAnonymizeAsync(target, accessLevel, identity, columnName, cancellationToken);
         }
     }
 }

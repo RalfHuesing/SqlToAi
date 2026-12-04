@@ -32,17 +32,14 @@ public interface IQuerySafetyValidator
 /// <inheritdoc/>
 internal sealed class QuerySafetyValidator : IQuerySafetyValidator
 {
-    private readonly ISecurityGuard _securityGuard;
     private readonly IAccessLevelProvider _accessLevelProvider;
     private readonly IReadOnlyGuard _readOnlyGuard;
 
     /// <summary>Initializes a new instance of <see cref="QuerySafetyValidator"/>.</summary>
     public QuerySafetyValidator(
-        ISecurityGuard securityGuard,
         IAccessLevelProvider accessLevelProvider,
         IReadOnlyGuard readOnlyGuard)
     {
-        _securityGuard = securityGuard;
         _accessLevelProvider = accessLevelProvider;
         _readOnlyGuard = readOnlyGuard;
     }
@@ -82,15 +79,19 @@ internal sealed class QuerySafetyValidator : IQuerySafetyValidator
             return SqlToAiError.SafetyCheckFailed("Switching database context via USE statement is not permitted; specify the target database in the tool arguments.");
         }
 
-        if (!_securityGuard.IsTargetAllowed(target))
+        var levelResult = await _accessLevelProvider.GetTargetAccessLevelAsync(target, cancellationToken).ConfigureAwait(false);
+        if (levelResult.IsFailure)
         {
-            return SqlToAiError.SafetyCheckFailed(target.QualifiedName);
+            return levelResult.Error;
         }
 
-        var accessLevel = await _accessLevelProvider.GetTargetAccessLevelAsync(target, cancellationToken).ConfigureAwait(false);
+        AccessLevel accessLevel = levelResult.Value;
+        if (accessLevel == AccessLevel.None)
+        {
+            return AccessDenied.Error(target);
+        }
 
-        if (accessLevel == AccessLevel.None
-            || (!allowSchemaOnly && accessLevel == AccessLevel.SchemaOnly))
+        if (!allowSchemaOnly && accessLevel == AccessLevel.SchemaOnly)
         {
             return SqlToAiError.WriteOperationBlocked(
                 $"Database '{target.QualifiedName}' is not permitted to run this query (AccessLevel: {accessLevel}).");

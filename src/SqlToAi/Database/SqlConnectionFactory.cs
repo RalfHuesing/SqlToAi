@@ -17,22 +17,31 @@ public sealed class SqlConnectionFactory : IDatabaseConnectionFactory
         _targets = new DatabaseTargetResolver(_options);
     }
 
-    public DbConnection CreateTargetConnection(DatabaseTargetContext target) =>
-        CreateTargetConnection(target, pooling: true);
-
-    public DbConnection CreateTargetConnection(DatabaseTargetContext target, bool pooling)
+    public DbConnection CreateTargetConnection(DatabaseTargetContext target, AccessLevel level, bool pooling = true)
     {
         ArgumentNullException.ThrowIfNull(target);
-        return CreateNamedConnection(target.ServerAlias, target.DatabaseName, pooling);
+        return CreateNamedConnection(target.ServerAlias, target.DatabaseName, level, pooling);
     }
 
-    public Result<DbConnection> CreateCatalogConnection(string? serverAlias)
+    public Result<DbConnection> CreateCatalogConnection(string? serverAlias, AccessLevel level)
     {
         var resolved = _targets.ResolveServerAlias(serverAlias);
-        return resolved.IsFailure ? resolved.Error : CreateNamedConnection(resolved.Value, databaseName: null, pooling: true);
+        if (resolved.IsFailure)
+        {
+            return resolved.Error;
+        }
+
+        try
+        {
+            return CreateNamedConnection(resolved.Value, databaseName: null, level, pooling: true);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return SqlToAiError.InfrastructureError(ex.Message);
+        }
     }
 
-    private DbConnection CreateNamedConnection(string serverAlias, string? databaseName, bool pooling = true)
+    private DbConnection CreateNamedConnection(string serverAlias, string? databaseName, AccessLevel level, bool pooling)
     {
         if (!_targets.TryGetServerOptions(serverAlias, out var server) || server is null)
         {
@@ -45,6 +54,13 @@ public sealed class SqlConnectionFactory : IDatabaseConnectionFactory
             throw new InvalidOperationException($"Configure '{settingsPath}:Server'.");
         }
 
+        EffectiveLogin? login = level == AccessLevel.None ? null : LevelLogins.Resolve(_options, serverAlias, server, level);
+        if (login is null)
+        {
+            throw new InvalidOperationException(
+                $"No login is configured for access level {level} on '{settingsPath}'. Configure {LevelLogins.DescribeLoginSettings(serverAlias, level)}.");
+        }
+
         var builder = new SqlConnectionStringBuilder
         {
             DataSource = server.Server,
@@ -52,17 +68,17 @@ public sealed class SqlConnectionFactory : IDatabaseConnectionFactory
             Encrypt = SqlConnectionEncryptOption.Mandatory,
             TrustServerCertificate = server.TrustServerCertificate,
             ConnectTimeout = server.ConnectTimeoutSeconds,
-            IntegratedSecurity = server.IntegratedSecurity,
+            IntegratedSecurity = login.Login.IntegratedSecurity,
             Pooling = pooling
         };
-        if (!server.IntegratedSecurity)
+        if (!login.Login.IntegratedSecurity)
         {
-            if (string.IsNullOrWhiteSpace(server.UserId) || string.IsNullOrWhiteSpace(server.Password))
+            if (string.IsNullOrWhiteSpace(login.Login.UserId) || string.IsNullOrWhiteSpace(login.Login.Password))
             {
-                throw new InvalidOperationException($"Configure '{settingsPath}:UserId' and '{settingsPath}:Password' when IntegratedSecurity is false.");
+                throw new InvalidOperationException($"Configure '{login.SettingsPath}:UserId' and '{login.SettingsPath}:Password' when IntegratedSecurity is false.");
             }
-            builder.UserID = server.UserId;
-            builder.Password = server.Password;
+            builder.UserID = login.Login.UserId;
+            builder.Password = login.Login.Password;
         }
 
         if (databaseName is not null)

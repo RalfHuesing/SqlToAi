@@ -29,14 +29,20 @@ public sealed class ServerDiscoveryTargetIsolationTests
         public Action? BeforeCatalogQueryFailure { get; set; }
         public int CatalogQueryCount { get; private set; }
         public FakeDbConnection? LastCatalogConnection { get; private set; }
+        public List<AccessLevel> OpenedCatalogLevels { get; } = [];
+        public HashSet<AccessLevel> FailingLevels { get; } = [];
 
-        public DbConnection CreateTargetConnection(DatabaseTargetContext target) => throw new NotSupportedException();
+        public Dictionary<(string Alias, AccessLevel Level), string[]> DatabasesByLogin { get; } = [];
+
+        public DbConnection CreateTargetConnection(DatabaseTargetContext target, AccessLevel level, bool pooling = true) => throw new NotSupportedException();
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Returned fake connection is owned by caller.")]
-        public Result<DbConnection> CreateCatalogConnection(string? serverAlias)
+        public Result<DbConnection> CreateCatalogConnection(string? serverAlias, AccessLevel level)
         {
             CatalogConnectionCount++;
             OpenedCatalogServers.Add(serverAlias);
+            OpenedCatalogLevels.Add(level);
+            string[] visible = DatabasesByLogin.GetValueOrDefault((serverAlias ?? string.Empty, level), []);
             LastCatalogConnection = new FakeDbConnection(conn => new FakeDbCommand(conn, new FakeDbCommandHandlers(
                 ExecuteReader: cmd =>
                 {
@@ -46,7 +52,7 @@ public sealed class ServerDiscoveryTargetIsolationTests
                         BeforeCatalogQueryFailure?.Invoke();
                         throw CatalogQueryFailure;
                     }
-                    if (FailCatalogQuery)
+                    if (FailCatalogQuery || FailingLevels.Contains(level))
                     {
                         throw new InvalidOperationException("Simulated catalog query failure");
                     }
@@ -54,37 +60,41 @@ public sealed class ServerDiscoveryTargetIsolationTests
                     if (cmd.CommandText.Contains("sys.databases", StringComparison.OrdinalIgnoreCase))
                     {
                         return new FakeDbDataReader(
-                            ["name"],
-                            [["CustomersDb"], ["OrdersDb"], ["InventoryDb"], ["FinanceDb"]]);
+                            ["name", "IsSysAdmin"],
+                            [.. visible.Select(name => new object?[] { name, 0 })]);
                     }
 
                     return new FakeDbDataReader(["val"], []);
                 })));
             return Result<DbConnection>.Success(LastCatalogConnection);
         }
-
-        public DbConnection CreateConnection(string? databaseName = null) => throw new NotSupportedException();
     }
 
     private static (SchemaService Service, DiscoveryTrackingConnectionFactory Factory) CreateService(
         Action<SqlToAiOptions>? configure = null,
-        CapturingLogger<SchemaService>? logger = null)
+        CapturingLogger<DatabaseAccessCatalog>? logger = null,
+        AccessLevel level = AccessLevel.ReadWrite)
     {
         var options = new SqlToAiOptions();
         options.Servers["alpha"] = new NamedServerOptions { Server = "srv-alpha", TrustServerCertificate = true };
         options.Servers["beta"] = new NamedServerOptions { Server = "srv-beta", TrustServerCertificate = true };
-        options.Databases.ReadWrite = ["alpha/CustomersDb", "alpha/OrdersDb", "beta/FinanceDb"];
+        foreach (NamedServerOptions server in options.Servers.Values)
+        {
+            server.Logins.Get(level)!.IntegratedSecurity = true;
+        }
 
         configure?.Invoke(options);
 
         var factory = new DiscoveryTrackingConnectionFactory();
+        factory.DatabasesByLogin[("alpha", level)] = ["CustomersDb", "OrdersDb"];
+        factory.DatabasesByLogin[("beta", level)] = ["FinanceDb"];
         var opts = Options.Create(options);
-        var security = new SecurityGuard(opts);
-        var access = new AccessLevelProvider(factory, opts, NullLogger<AccessLevelProvider>.Instance);
+        var catalog = new DatabaseAccessCatalog(factory, opts,
+            (ILogger<DatabaseAccessCatalog>?)logger ?? NullLogger<DatabaseAccessCatalog>.Instance);
+        var access = new AccessLevelProvider(catalog);
         var metadata = new MetadataProvider(factory, opts, NullLogger<MetadataProvider>.Instance);
         var policy = new AlwaysAllowPolicyResolver();
-        var service = new SchemaService(factory, security, access, metadata, policy, opts,
-            (ILogger<SchemaService>?)logger ?? NullLogger<SchemaService>.Instance);
+        var service = new SchemaService(factory, access, catalog, metadata, policy, opts, NullLogger<SchemaService>.Instance);
         return (service, factory);
     }
 
@@ -154,37 +164,66 @@ public sealed class ServerDiscoveryTargetIsolationTests
     }
 
     [Fact]
-    public async Task ListDatabasesAsync_CatalogQueryFailure_FallsBackToStaticAllowedDatabases_ForRequestedServerOnly()
+    public async Task ListDatabasesAsync_CatalogQueryFailure_FailsWithoutFallback_ForRequestedServerOnly()
     {
         var (service, factory) = CreateService();
         factory.FailCatalogQuery = true;
 
         var resultAlpha = await service.ListDatabasesAsync("alpha", TestContext.Current.CancellationToken);
-        Assert.True(resultAlpha.IsSuccess);
-        Assert.Equal(2, resultAlpha.Value.Count);
-        Assert.Contains("alpha/CustomersDb", resultAlpha.Value);
-        Assert.Contains("alpha/OrdersDb", resultAlpha.Value);
-        Assert.DoesNotContain("beta/FinanceDb", resultAlpha.Value);
 
-        var resultBeta = await service.ListDatabasesAsync("beta", TestContext.Current.CancellationToken);
-        Assert.True(resultBeta.IsSuccess);
-        Assert.Single(resultBeta.Value);
-        Assert.Contains("beta/FinanceDb", resultBeta.Value);
-        Assert.DoesNotContain("alpha/CustomersDb", resultBeta.Value);
+        // The only login failed: there is no static grant list to fall back to.
+        Assert.True(resultAlpha.IsFailure);
+        Assert.Equal(SqlToAiError.InfrastructureErrorCode, resultAlpha.Error.Code);
+        Assert.Contains("SqlToAi:Servers:alpha", resultAlpha.Error.Message);
+        Assert.Equal(["alpha"], factory.OpenedCatalogServers);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ListDatabasesAsync_ReadWriteAnonymizedGrants_PreserveServerAndExclusionFilters(bool catalogFails)
+    [Fact]
+    public async Task ListDatabasesAsync_OneLevelFails_KeepsDatabasesOfTheWorkingLevel()
     {
         var (service, factory) = CreateService(options =>
         {
-            options.Databases.ReadWrite = [];
-            options.Databases.ReadWriteAnonymized = ["alpha/CustomersDb", "alpha/OrdersDb", "beta/FinanceDb"];
-            options.Servers["alpha"].ExcludedDatabases = ["Orders*"];
+            foreach (NamedServerOptions server in options.Servers.Values)
+            {
+                server.Logins.ReadOnly.IntegratedSecurity = true;
+            }
         });
-        factory.FailCatalogQuery = catalogFails;
+        factory.DatabasesByLogin[("alpha", AccessLevel.ReadOnly)] = ["CustomersDb"];
+        factory.FailingLevels.Add(AccessLevel.ReadWrite);
+
+        var result = await service.ListDatabasesAsync("alpha", TestContext.Current.CancellationToken);
+
+        // ReadWrite failed, so only what the ReadOnly login reaches is listed; its failure could not widen access.
+        Assert.True(result.IsSuccess);
+        Assert.Equal(2, factory.CatalogConnectionCount);
+        Assert.Equal("alpha/CustomersDb", Assert.Single(result.Value));
+    }
+
+    [Fact]
+    public async Task ListDatabasesAsync_FailedMoreRestrictiveLevel_DeniesDatabasesOfTheOtherLevel()
+    {
+        var (service, factory) = CreateService(options =>
+        {
+            foreach (NamedServerOptions server in options.Servers.Values)
+            {
+                server.Logins.SchemaOnly.IntegratedSecurity = true;
+            }
+        });
+        factory.FailingLevels.Add(AccessLevel.SchemaOnly);
+
+        var result = await service.ListDatabasesAsync("alpha", TestContext.Current.CancellationToken);
+
+        // The failed SchemaOnly login might have restricted these databases further, so none is listed.
+        Assert.True(result.IsSuccess);
+        Assert.Empty(result.Value);
+    }
+
+    [Fact]
+    public async Task ListDatabasesAsync_ReadWriteAnonymizedLogin_PreservesServerAndExclusionFilters()
+    {
+        var (service, factory) = CreateService(
+            options => options.Servers["alpha"].ExcludedDatabases = ["Orders*"],
+            level: AccessLevel.ReadWriteAnonymized);
 
         var alpha = await service.ListDatabasesAsync("alpha", TestContext.Current.CancellationToken);
         var beta = await service.ListDatabasesAsync("beta", TestContext.Current.CancellationToken);
@@ -194,6 +233,7 @@ public sealed class ServerDiscoveryTargetIsolationTests
         Assert.True(beta.IsSuccess);
         Assert.Equal("beta/FinanceDb", Assert.Single(beta.Value));
         Assert.Equal(["alpha", "beta"], factory.OpenedCatalogServers);
+        Assert.All(factory.OpenedCatalogLevels, level => Assert.Equal(AccessLevel.ReadWriteAnonymized, level));
     }
 
     [Theory]
@@ -204,7 +244,7 @@ public sealed class ServerDiscoveryTargetIsolationTests
         string operation, string failureKind, string expectedCode)
     {
         const string marker = "synthetic-secret-marker";
-        var logger = new CapturingLogger<SchemaService>();
+        var logger = new CapturingLogger<DatabaseAccessCatalog>();
         var (service, factory) = CreateService(logger: logger);
         factory.CatalogQueryFailure = failureKind switch
         {
@@ -237,22 +277,25 @@ public sealed class ServerDiscoveryTargetIsolationTests
     }
 
     [Fact]
-    public async Task CatalogQueryOrdinaryFailure_FallsBackToStaticGrantsWithSafeLog()
+    public async Task CatalogQueryOrdinaryFailure_FailsClosedWithoutFallbackAndWithSafeLog()
     {
         const string marker = "synthetic-secret-marker";
-        var logger = new CapturingLogger<SchemaService>();
+        var logger = new CapturingLogger<DatabaseAccessCatalog>();
         var (service, factory) = CreateService(logger: logger);
         factory.CatalogQueryFailure = new InvalidOperationException($"query failed Password={marker};Server=raw-marker;");
 
         var result = await service.ListDatabasesAsync("alpha", TestContext.Current.CancellationToken);
 
-        Assert.True(result.IsSuccess);
-        Assert.Equal(["alpha/CustomersDb", "alpha/OrdersDb"], result.Value);
+        Assert.True(result.IsFailure);
+        Assert.Equal(SqlToAiError.InfrastructureErrorCode, result.Error.Code);
+        Assert.Contains("SqlToAi:Servers:alpha", result.Error.Message);
+        Assert.DoesNotContain(marker, result.Error.Message);
+        Assert.DoesNotContain("raw-marker", result.Error.Message);
         Assert.Equal(1, factory.LastCatalogConnection!.OpenCount);
         Assert.Equal(1, factory.CatalogQueryCount);
         var entry = Assert.Single(logger.Entries);
         Assert.Contains("SqlToAi:Servers:alpha", entry.Message);
-        Assert.Contains("Falling back", entry.Message);
+        Assert.Contains("grants no databases", entry.Message);
         Assert.DoesNotContain(marker, entry.Message);
         Assert.DoesNotContain("raw-marker", entry.Message);
         Assert.Null(entry.Exception);
@@ -262,7 +305,7 @@ public sealed class ServerDiscoveryTargetIsolationTests
     public async Task CatalogReaderRequestedCancellation_PropagatesWithoutFallback()
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        var logger = new CapturingLogger<SchemaService>();
+        var logger = new CapturingLogger<DatabaseAccessCatalog>();
         var (service, factory) = CreateService(logger: logger);
         factory.CatalogQueryFailure = new OperationCanceledException(cancellation.Token);
         factory.BeforeCatalogQueryFailure = () => cancellation.Cancel();

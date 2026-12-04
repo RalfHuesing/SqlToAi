@@ -161,7 +161,8 @@ public sealed class QueryExecutionServiceTests
         await conn.OpenAsync(TestContext.Current.CancellationToken);
         var args = new QueryBatchExecutionArgs(
             conn, null, TestConstants.QualifiedDatabaseName, "SELECT 'A'; SELECT 'C'", 100, false, null,
-            new DatabaseTargetContext(TestTargets.ServerAlias, TestConstants.DatabaseName));
+            new DatabaseTargetContext(TestTargets.ServerAlias, TestConstants.DatabaseName),
+            AccessLevel.ReadWrite);
 
         var result = await ((IQueryBatchExecutor)service).ExecuteBatchAsync(args, TestContext.Current.CancellationToken);
 
@@ -174,8 +175,8 @@ public sealed class QueryExecutionServiceTests
 
     private sealed class CustomReaderConnectionFactory(DbDataReader reader) : IDatabaseConnectionFactory
     {
-        public System.Data.Common.DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target) => CreateConnection(target.DatabaseName);
-        public SqlToAi.Domain.Result<System.Data.Common.DbConnection> CreateCatalogConnection(string? serverAlias) => throw new NotSupportedException();
+        public System.Data.Common.DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Domain.AccessLevel level, bool pooling = true) => CreateConnection(target.DatabaseName);
+        public SqlToAi.Domain.Result<System.Data.Common.DbConnection> CreateCatalogConnection(string? serverAlias, SqlToAi.Domain.AccessLevel level) => throw new NotSupportedException();
 
         public DbConnection CreateConnection(string? databaseName) =>
             new FakeDbConnection(

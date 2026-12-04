@@ -198,7 +198,8 @@ public sealed class UserConfigurationTests
         Dictionary<string, string?> environment = new()
         {
             ["SqlToAi__Servers__test__Server"] = "runtime-server",
-            ["SqlToAi__Servers__test__Password"] = "runtime-test-secret"
+            ["SqlToAi__Servers__test__Logins__ReadWrite__UserId"] = "runtime-test-login",
+            ["SqlToAi__Servers__test__Logins__ReadWrite__Password"] = "runtime-test-secret"
         };
         var result = await RunAsync(temp, Path.GetDirectoryName(file)!, "inspect", environment);
         Assert.Equal(0, result.ExitCode);
@@ -585,7 +586,7 @@ public sealed class UserConfigurationTests
     }
 
     [Fact]
-    public async Task UnqualifiedDatabaseGrant_FailsAtStartup()
+    public async Task IncompleteGlobalLogin_FailsAtStartup()
     {
         using var temp = TestTempDirectory.Create();
         string root = temp.GetPath("user-root");
@@ -593,8 +594,8 @@ public sealed class UserConfigurationTests
         {
           "SqlToAi": {
             "Servers": { "primary": { "Server": "localhost" } },
-            "Databases": {
-              "ReadWrite": [ "DemoDB" ]
+            "Logins": {
+              "ReadOnly": { "UserId": "reader" }
             }
           }
         }
@@ -603,21 +604,18 @@ public sealed class UserConfigurationTests
 
         var result = await RunAsync(temp, root, "query-help");
         AssertFailure(result, root);
-        Assert.Contains("Every database grant must be qualified in 'alias/database' form", result.Error, StringComparison.Ordinal);
+        Assert.Contains("SqlToAi:Logins:ReadOnly needs both UserId and Password", result.Error, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task DatabaseGrant_ReferencingUnknownServer_FailsAtStartup()
+    public async Task IncompleteServerLogin_FailsAtStartup()
     {
         using var temp = TestTempDirectory.Create();
         string root = temp.GetPath("user-root");
         string json = """
         {
           "SqlToAi": {
-            "Servers": { "primary": { "Server": "localhost" } },
-            "Databases": {
-              "ReadWrite": [ "unknown/DemoDB" ]
-            }
+            "Servers": { "primary": { "Server": "localhost", "Logins": { "ReadWrite": { "Password": "secret-marker" } } } }
           }
         }
         """;
@@ -625,7 +623,8 @@ public sealed class UserConfigurationTests
 
         var result = await RunAsync(temp, root, "query-help");
         AssertFailure(result, root);
-        Assert.Contains("references unknown server alias", result.Error, StringComparison.Ordinal);
+        Assert.Contains("SqlToAi:Servers:primary:Logins:ReadWrite needs both UserId and Password", result.Error, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret-marker", result.Error, StringComparison.Ordinal);
     }
 
     private static string MixedCase(string value) => string.Concat(

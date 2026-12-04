@@ -42,7 +42,7 @@ either route can start the server, create `%LOCALAPPDATA%\SqlToAi\appsettings.js
 manually from the supplied template; bundle installation does not create it.
 Updates preserve the separate user settings and logs, but upgrading from the old
 single-server settings is a breaking change: manually move old sections and
-provider settings under a named server, qualify database grants, and rename
+provider settings under a named server, replace database grants and server credentials with level logins, and rename
 environment keys before the first new startup. There is no automatic migration;
 follow the [upgrade instructions](SETUP.md#upgrading-from-single-server-settings).
 
@@ -62,37 +62,35 @@ The Windows executable and configuration are written to
 
 Before starting SqlToAi, create `%LOCALAPPDATA%\SqlToAi\appsettings.json`
 manually from the [shipped template](src/SqlToAi/appsettings.json). The main
-template has no database grants or working credentials; set the server,
-credentials, and access lists deliberately. The separate
+template has no level logins or working credentials; set the server and the
+logins deliberately. The separate
 [DemoDB example](src/SqlToAi/demo-profile.json) contains fictional
-local demo credentials and `ReadWrite` access. Select it manually for a local
+local demo credentials and a `ReadWrite` login. Select it manually for a local
 test database only; the host does not load it automatically.
 
-For Windows authentication and string masking, configure the `Databases` and
-`Servers` sections with the following, substituting your database and server:
+Access is decided by SQL Server. Each access level uses its own SQL login, and
+SqlToAi discovers which databases each login can reach. For Windows
+authentication and string masking, configure the `Logins` and `Servers`
+sections with the following, substituting your server:
 
 ```json
-"Databases": {
-  "CacheTtlSeconds": 300,
-  "ReadWrite": [],
-  "ReadWriteAnonymized": [],
-  "ReadOnly": [],
-  "ReadOnlyAnonymized": ["primary/ReportingDB"],
-  "SchemaOnly": []
+"Logins": {
+  "ReadOnlyAnonymized": { "IntegratedSecurity": true }
 },
 "Servers": {
   "primary": {
     "Server": "localhost\\MSSQLSERVER2022",
-    "IntegratedSecurity": true,
     "ConnectTimeoutSeconds": 30
   }
 }
 ```
 
 These sections belong inside the existing `SqlToAi` object. Keep
-`Anonymizer.Enabled` set to `true`. Databases absent from the access lists are
-denied. Use a SQL Server login with restricted permissions as well as the
-application access lists.
+`Anonymizer.Enabled` set to `true`. A database that no configured login can
+access is denied, and a level without a login is unavailable. Create the SQL
+Server logins with only the permissions their level needs and give each login a
+user only in the intended databases (see [SQL Server permissions](docs/security.md#sql-server-permissions)).
+`master`, `model`, `msdb` and `tempdb` are excluded by default.
 
 See [configuration](docs/configuration.md) for manual setup, SQL authentication,
 per-field environment overrides, metadata, and logging.

@@ -46,14 +46,7 @@ public static class ConfigurationResolver
 
     private static void ExpandEnvironmentVariables(SqlToAiOptions options)
     {
-        if (options.Databases != null)
-        {
-            ExpandListInPlace(options.Databases.ReadWrite);
-            ExpandListInPlace(options.Databases.ReadWriteAnonymized);
-            ExpandListInPlace(options.Databases.ReadOnly);
-            ExpandListInPlace(options.Databases.ReadOnlyAnonymized);
-            ExpandListInPlace(options.Databases.SchemaOnly);
-        }
+        ExpandLogins(options.Logins);
 
         if (options.Anonymizer != null)
         {
@@ -73,8 +66,7 @@ public static class ConfigurationResolver
     private static void ExpandNamedServer(NamedServerOptions server)
     {
         server.Server = Expand(server.Server);
-        server.UserId = Expand(server.UserId);
-        server.Password = Expand(server.Password);
+        ExpandLogins(server.Logins);
 
         if (server.MetadataProvider != null)
         {
@@ -92,6 +84,18 @@ public static class ConfigurationResolver
             server.AnonymizationRules.Database = Expand(server.AnonymizationRules.Database);
             server.AnonymizationRules.UserId = Expand(server.AnonymizationRules.UserId);
             server.AnonymizationRules.Password = Expand(server.AnonymizationRules.Password);
+        }
+    }
+
+    private static void ExpandLogins(LevelLoginsOptions? logins)
+    {
+        if (logins is null) return;
+        foreach (AccessLevel level in LevelLogins.Levels)
+        {
+            LevelLoginOptions? login = logins.Get(level);
+            if (login is null) continue;
+            login.UserId = Expand(login.UserId);
+            login.Password = Expand(login.Password);
         }
     }
 
@@ -141,11 +145,17 @@ public static class ConfigurationResolver
             }
         }
 
-        ValidateGrants("SqlToAi.Databases.ReadWrite", options.Databases.ReadWrite, options.Servers, pathSuffix);
-        ValidateGrants("SqlToAi.Databases.ReadWriteAnonymized", options.Databases.ReadWriteAnonymized, options.Servers, pathSuffix);
-        ValidateGrants("SqlToAi.Databases.ReadOnly", options.Databases.ReadOnly, options.Servers, pathSuffix);
-        ValidateGrants("SqlToAi.Databases.ReadOnlyAnonymized", options.Databases.ReadOnlyAnonymized, options.Servers, pathSuffix);
-        ValidateGrants("SqlToAi.Databases.SchemaOnly", options.Databases.SchemaOnly, options.Servers, pathSuffix);
+        ValidateLogins("SqlToAi:Logins", options.Logins, pathSuffix);
+        foreach (var (alias, server) in options.Servers)
+        {
+            ValidateLogins($"SqlToAi:Servers:{alias}:Logins", server.Logins, pathSuffix);
+        }
+
+        if (options.Discovery.CacheTtlSeconds < 0)
+        {
+            throw new ConfigurationStartupException(
+                $"SqlToAi.Discovery.CacheTtlSeconds must not be negative.{pathSuffix}");
+        }
 
         ValidateSinkRetention(options.Logging.AppLog, "SqlToAi.Logging.AppLog.RetainedFileCount", pathSuffix);
         ValidateSinkRetention(options.Logging.ErrorLog, "SqlToAi.Logging.ErrorLog.RetainedFileCount", pathSuffix);
@@ -180,22 +190,24 @@ public static class ConfigurationResolver
         }
     }
 
-    private static void ValidateGrants(string sectionName, List<string>? grants, Dictionary<string, NamedServerOptions> servers, string pathSuffix)
+    private static void ValidateLogins(string sectionName, LevelLoginsOptions? logins, string pathSuffix)
     {
-        if (grants == null) return;
-        foreach (string grant in grants)
+        if (logins is null) return;
+        foreach (AccessLevel level in LevelLogins.Levels)
         {
-            var parsed = DatabaseTargetParser.Parse(grant);
-            if (parsed.IsFailure)
+            LevelLoginOptions? login = logins.Get(level);
+            if (login is null || !login.Enabled || login.IntegratedSecurity)
             {
-                throw new ConfigurationStartupException(
-                    $"Database grant '{grant}' in {sectionName} is invalid: {parsed.Error.Message} Every database grant must be qualified in 'alias/database' form.{pathSuffix}");
+                continue;
             }
 
-            if (!servers.Keys.Any(s => string.Equals(s, parsed.Value.ServerAlias, StringComparison.OrdinalIgnoreCase)))
+            bool hasUser = !string.IsNullOrWhiteSpace(login.UserId);
+            bool hasPassword = !string.IsNullOrWhiteSpace(login.Password);
+            if (hasUser != hasPassword)
             {
+                string missing = hasUser ? "Password" : "UserId";
                 throw new ConfigurationStartupException(
-                    $"Database grant '{grant}' in {sectionName} references unknown server alias '{parsed.Value.ServerAlias}'.{pathSuffix}");
+                    $"{sectionName}:{level} needs both UserId and Password for SQL authentication; {missing} is missing. Set IntegratedSecurity to true, leave the entry empty, or set Enabled to false.{pathSuffix}");
             }
         }
     }
@@ -212,15 +224,6 @@ public static class ConfigurationResolver
             expanded = expanded.Replace("%COMPUTERNAME%", Environment.MachineName, StringComparison.OrdinalIgnoreCase);
         }
         return expanded;
-    }
-
-    private static void ExpandListInPlace(List<string>? list)
-    {
-        if (list == null) return;
-        for (int i = 0; i < list.Count; i++)
-        {
-            list[i] = Expand(list[i]);
-        }
     }
 
     private static string ResolveValue(string value, string root)

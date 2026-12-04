@@ -32,7 +32,7 @@ public static class StartupHarness
         {
             startup.RootDirectory,
             directServer.Server,
-            directServer.Password,
+            Password = directServer.Logins.ReadWrite.Password,
             BoundServer = boundServer.Server,
             AppLogEnabled = boundOptions.Logging.AppLog.Enabled,
             ErrorLogEnabled = boundOptions.Logging.ErrorLog.Enabled,

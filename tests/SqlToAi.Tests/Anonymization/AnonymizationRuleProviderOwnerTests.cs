@@ -58,13 +58,16 @@ public sealed class AnonymizationRuleProviderOwnerTests
             _failingTargets = failingTargets ?? [];
         }
 
-        public DbConnection CreateTargetConnection(DatabaseTargetContext target)
+        public List<AccessLevel> RequestedLevels { get; } = [];
+
+        public DbConnection CreateTargetConnection(DatabaseTargetContext target, AccessLevel level, bool pooling = true)
         {
             string targetKey = $"{target.ServerAlias}/{target.DatabaseName}";
             lock (_gate)
             {
                 TargetAliases.Add(target.ServerAlias);
                 TargetDatabases.Add(target.DatabaseName);
+                RequestedLevels.Add(level);
                 TargetConnectionCount++;
             }
 
@@ -90,7 +93,7 @@ public sealed class AnonymizationRuleProviderOwnerTests
             });
         }
 
-        public Result<DbConnection> CreateCatalogConnection(string? serverAlias) => throw new NotSupportedException();
+        public Result<DbConnection> CreateCatalogConnection(string? serverAlias, AccessLevel level) => throw new NotSupportedException();
 
         public DbConnection CreateConnection(string? databaseName = null) => throw new NotSupportedException();
     }
@@ -143,7 +146,6 @@ public sealed class AnonymizationRuleProviderOwnerTests
         var server = new NamedServerOptions
         {
             Server = $"{alias}-primary-host",
-            IntegratedSecurity = true,
             TrustServerCertificate = false,
             ConnectTimeoutSeconds = 30
         };
@@ -281,6 +283,22 @@ public sealed class AnonymizationRuleProviderOwnerTests
         Assert.False(otherDbExcluded);
         Assert.Equal(["AppDb", "OtherDb"], factory.TargetDatabases);
         Assert.Equal(2, factory.TargetConnectionCount); // no cross-target cache reuse
+    }
+
+    [Theory]
+    [InlineData(AccessLevel.ReadOnlyAnonymized)]
+    [InlineData(AccessLevel.ReadWriteAnonymized)]
+    public async Task IsExcludedAsync_FallbackConnection_UsesTheLevelOfTheCallingOperation(AccessLevel level)
+    {
+        var options = BuildOptions();
+        var factory = new TargetConnectionFactory([new("%", "Customers", "Email", false)]);
+        var provider = BuildProvider(options, factory);
+
+        bool excluded = await provider.IsExcludedAsync(
+            ResolveTarget(options, "test/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken, level);
+
+        Assert.True(excluded);
+        Assert.Equal([level], factory.RequestedLevels);
     }
 
     [Fact]
@@ -626,13 +644,13 @@ public sealed class AnonymizationRuleProviderOwnerTests
         private int _count;
         public int TargetConnectionCount => _count;
 
-        public DbConnection CreateTargetConnection(DatabaseTargetContext target)
+        public DbConnection CreateTargetConnection(DatabaseTargetContext target, AccessLevel level, bool pooling = true)
         {
             int index = Interlocked.Increment(ref _count);
             return Connections[Math.Min(index, Connections.Count) - 1];
         }
 
-        public Result<DbConnection> CreateCatalogConnection(string? serverAlias) => throw new NotSupportedException();
+        public Result<DbConnection> CreateCatalogConnection(string? serverAlias, AccessLevel level) => throw new NotSupportedException();
 
         public DbConnection CreateConnection(string? databaseName = null) => throw new NotSupportedException();
     }

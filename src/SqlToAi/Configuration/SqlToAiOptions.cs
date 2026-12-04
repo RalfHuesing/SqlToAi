@@ -1,3 +1,5 @@
+using SqlToAi.Domain;
+
 namespace SqlToAi.Configuration;
 
 /// <summary>
@@ -7,7 +9,10 @@ public sealed class SqlToAiOptions
 {
     internal string? ResolvedRootDirectory { get; set; }
     public Dictionary<string, NamedServerOptions> Servers { get; set; } = new(StringComparer.Ordinal);
-    public DatabasesOptions Databases { get; set; } = new();
+
+    public LevelLoginsOptions Logins { get; set; } = new();
+
+    public DiscoveryOptions Discovery { get; set; } = new();
     public AnonymizerOptions Anonymizer { get; set; } = new();
     public QueryExecutionOptions QueryExecution { get; set; } = new();
     public SchemaBatchOptions SchemaBatch { get; set; } = new();
@@ -19,14 +24,55 @@ public sealed class SqlToAiOptions
 public sealed class NamedServerOptions
 {
     public string Server { get; set; } = string.Empty;
-    public string? UserId { get; set; }
-    public string? Password { get; set; }
-    public bool IntegratedSecurity { get; set; }
     public bool TrustServerCertificate { get; set; }
-    public List<string> ExcludedDatabases { get; set; } = [];
+
+    public static readonly IReadOnlyList<string> DefaultExcludedDatabases = ["master", "model", "msdb", "tempdb"];
+
+    // Stays null until configured: the configuration binder appends to a pre-filled list instead of replacing it.
+    public List<string>? ExcludedDatabases { get; set; }
+
+    public IReadOnlyList<string> EffectiveExcludedDatabases => ExcludedDatabases is { Count: > 0 } configured ? configured : DefaultExcludedDatabases;
+
     public int ConnectTimeoutSeconds { get; set; } = 30;
-    public MetadataProviderOptions MetadataProvider { get; set; } = new() { Enabled = false };
+
+    public LevelLoginsOptions Logins { get; set; } = new();
+
+    public MetadataProviderOptions MetadataProvider { get; set; } = new();
     public AnonymizationRulesOptions AnonymizationRules { get; set; } = new();
+}
+
+public sealed class LevelLoginOptions
+{
+    public bool Enabled { get; set; } = true;
+    public string? UserId { get; set; } = string.Empty;
+    public string? Password { get; set; } = string.Empty;
+    public bool IntegratedSecurity { get; set; }
+
+    public bool IsConfigured => Enabled && (IntegratedSecurity || !string.IsNullOrWhiteSpace(UserId));
+}
+
+public sealed class LevelLoginsOptions
+{
+    public LevelLoginOptions SchemaOnly { get; set; } = new();
+    public LevelLoginOptions ReadOnlyAnonymized { get; set; } = new();
+    public LevelLoginOptions ReadOnly { get; set; } = new();
+    public LevelLoginOptions ReadWriteAnonymized { get; set; } = new();
+    public LevelLoginOptions ReadWrite { get; set; } = new();
+
+    public LevelLoginOptions? Get(AccessLevel level) => level switch
+    {
+        AccessLevel.SchemaOnly => SchemaOnly,
+        AccessLevel.ReadOnlyAnonymized => ReadOnlyAnonymized,
+        AccessLevel.ReadOnly => ReadOnly,
+        AccessLevel.ReadWriteAnonymized => ReadWriteAnonymized,
+        AccessLevel.ReadWrite => ReadWrite,
+        _ => null
+    };
+}
+
+public sealed class DiscoveryOptions
+{
+    public int CacheTtlSeconds { get; set; } = 60;
 }
 
 public sealed class SchemaBatchOptions
@@ -44,19 +90,6 @@ public sealed class ExplainQueryOptions
     public int MaxOperators { get; set; } = 100;
     public int MaxDepth { get; set; } = 16;
     public int MaxResponseBytes { get; set; } = 64 * 1024;
-}
-
-/// <summary>
-/// Options for database level authorization and access configuration.
-/// </summary>
-public sealed class DatabasesOptions
-{
-    public List<string> ReadWrite { get; set; } = [];
-    public List<string> ReadWriteAnonymized { get; set; } = [];
-    public List<string> ReadOnly { get; set; } = [];
-    public List<string> ReadOnlyAnonymized { get; set; } = [];
-    public List<string> SchemaOnly { get; set; } = [];
-    public int CacheTtlSeconds { get; set; } = 300;
 }
 
 /// <summary>
@@ -178,7 +211,7 @@ public sealed class AnonymizationRulesOptions : IProviderConnectionOptions
 /// </summary>
 public sealed class MetadataProviderOptions : IProviderConnectionOptions
 {
-    public bool Enabled { get; set; } = true;
+    public bool Enabled { get; set; }
     public string Server { get; set; } = string.Empty;
     public string? Database { get; set; }
     public string? UserId { get; set; }

@@ -1,21 +1,23 @@
 using System.Data.Common;
+using SqlToAi.Configuration;
 using SqlToAi.Domain;
 
 namespace SqlToAi.Database;
 
 internal static class PrimaryConnection
 {
-    internal static Task OpenTargetAsync(DbConnection connection, DatabaseTargetContext target, CancellationToken cancellationToken)
+    internal static Task OpenTargetAsync(DbConnection connection, DatabaseTargetContext target, AccessLevel level, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(target);
-        return OpenCoreAsync(connection, $"SqlToAi:Servers:{target.ServerAlias}", cancellationToken);
+        return OpenCoreAsync(connection, target.ServerAlias, level, cancellationToken);
     }
 
-    internal static Task OpenCatalogAsync(DbConnection connection, string serverAlias, CancellationToken cancellationToken) =>
-        OpenCoreAsync(connection, $"SqlToAi:Servers:{DatabaseTargetParser.CanonicalizeAlias(serverAlias)}", cancellationToken);
+    internal static Task OpenCatalogAsync(DbConnection connection, string serverAlias, AccessLevel level, CancellationToken cancellationToken) =>
+        OpenCoreAsync(connection, DatabaseTargetParser.CanonicalizeAlias(serverAlias), level, cancellationToken);
 
-    private static async Task OpenCoreAsync(DbConnection connection, string settingsPath, CancellationToken cancellationToken)
+    private static async Task OpenCoreAsync(DbConnection connection, string serverAlias, AccessLevel level, CancellationToken cancellationToken)
     {
+        string settingsPath = $"SqlToAi:Servers:{serverAlias}";
         try
         {
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
@@ -30,11 +32,12 @@ internal static class PrimaryConnection
             // from its message, inner exceptions or provider-specific properties.
             var error = SqlToAiErrorMapper.MapException(exception);
             bool isTlsFailure = error.Code != SqlToAiError.TimeoutCode && SqlToAiErrorMapper.IsTlsException(exception);
+            string loginSettings = LevelLogins.DescribeLoginSettings(serverAlias, level);
             string message = error.Code == SqlToAiError.TimeoutCode
                 ? $"{settingsPath} connection attempt exceeded the configured time limit. Check {settingsPath}:ConnectTimeoutSeconds."
                 : isTlsFailure
                 ? $"{settingsPath} TLS/certificate validation or handshake failed. Check the server certificate trust, validity and name, and the encrypted transport configuration."
-                : $"{settingsPath} connection failed. Check endpoint, authentication and encrypted transport settings.";
+                : $"{settingsPath} connection failed for the {level} login. Check endpoint, authentication ({loginSettings}) and encrypted transport settings.";
             string code = error.Code == SqlToAiError.TimeoutCode
                 ? SqlToAiError.TimeoutCode
                 : SqlToAiError.InfrastructureErrorCode;

@@ -61,18 +61,19 @@ public sealed class ComposedTargetBindingTests
         Assert.False(servers.IsError);
         Assert.Equal(["alpha", "beta"], JsonSerializer.Deserialize<string[]>(Text(servers))!);
         Assert.Empty(fixture.Factory.Connections);
+        Assert.Empty(fixture.Factory.CatalogConnections);
 
         var databases = await InvokeSdkAsync(fixture, McpConstants.ToolListDatabases,
             new() { [McpConstants.ArgServer] = Json("ALPHA") });
         Assert.False(databases.IsError);
         Assert.Equal(["alpha/SharedDb"], JsonSerializer.Deserialize<string[]>(Text(databases))!);
-        var catalog = Assert.Single(fixture.Factory.Connections);
+        var catalog = Assert.Single(fixture.Factory.CatalogConnections);
         Assert.Equal("alpha.invalid", catalog.Settings.DataSource);
         Assert.Equal("", catalog.Settings.InitialCatalog);
         var search = await InvokeSdkAsync(fixture, McpConstants.ToolSearchDatabases,
             new() { [McpConstants.ArgServer] = Json("BETA"), [McpConstants.ArgSearchTerm] = Json("Shared") });
         Assert.Equal(["beta/SharedDb"], JsonSerializer.Deserialize<string[]>(Text(search))!);
-        Assert.Equal("beta.invalid", fixture.Factory.Connections.Last().Settings.DataSource);
+        Assert.Equal("beta.invalid", fixture.Factory.CatalogConnections.Last().Settings.DataSource);
 
         foreach (string owner in new[] { "ALPHA", "BETA" })
         {

@@ -7,32 +7,25 @@ namespace SqlToAi.Tests.Anonymization;
 
 public sealed class AnonymizationPolicyResolverTests
 {
-    private static readonly Type TargetType = typeof(AnonymizationPolicyResolver);
+    private static readonly DatabaseTargetContext Target = new("primary", "Db");
 
     private static AnonymizationPolicyResolver BuildResolver(
         SqlToAiOptions? options = null,
-        bool centralExcluded = false)
+        bool centralExcluded = false,
+        FakeRuleProvider? ruleProvider = null)
     {
-        if (options == null)
-        {
-            options = new SqlToAiOptions().WithNamedServers("primary");
-            options.Databases.ReadOnlyAnonymized = [Target.QualifiedName];
-        }
-        var ruleProvider = new FakeRuleProvider(centralExcluded);
-        return new AnonymizationPolicyResolver(Options.Create(options), ruleProvider);
+        options ??= new SqlToAiOptions().WithNamedServers(Target.ServerAlias);
+        return new AnonymizationPolicyResolver(Options.Create(options), ruleProvider ?? new FakeRuleProvider(centralExcluded));
     }
-
-    private static readonly DatabaseTargetContext Target = new("primary", "Db");
 
     [Fact]
     public async Task WillAnonymizeAsync_ShouldReturnFalse_WhenGloballyDisabled()
     {
         var options = new SqlToAiOptions().WithNamedServers(Target.ServerAlias);
-        options.Databases.ReadOnlyAnonymized = [Target.QualifiedName];
         options.Anonymizer.Enabled = false;
         var resolver = BuildResolver(options);
 
-        bool result = await resolver.WillAnonymizeAsync(Target, "Table", "Column", TestContext.Current.CancellationToken);
+        bool result = await resolver.WillAnonymizeAsync(Target, AccessLevel.ReadOnlyAnonymized, "Table", "Column", TestContext.Current.CancellationToken);
 
         Assert.False(result);
     }
@@ -42,7 +35,7 @@ public sealed class AnonymizationPolicyResolverTests
     {
         var resolver = BuildResolver(centralExcluded: true);
 
-        bool result = await resolver.WillAnonymizeAsync(Target, "FakeConsultants", "Phone", TestContext.Current.CancellationToken);
+        bool result = await resolver.WillAnonymizeAsync(Target, AccessLevel.ReadOnlyAnonymized, "FakeConsultants", "Phone", TestContext.Current.CancellationToken);
 
         Assert.False(result);
     }
@@ -52,7 +45,7 @@ public sealed class AnonymizationPolicyResolverTests
     {
         var resolver = BuildResolver();
 
-        bool result = await resolver.WillAnonymizeAsync(Target, "Customers", "LastName", TestContext.Current.CancellationToken);
+        bool result = await resolver.WillAnonymizeAsync(Target, AccessLevel.ReadOnlyAnonymized, "Customers", "LastName", TestContext.Current.CancellationToken);
 
         Assert.True(result);
     }
@@ -61,26 +54,16 @@ public sealed class AnonymizationPolicyResolverTests
     [InlineData(AccessLevel.ReadWrite)]
     [InlineData(AccessLevel.ReadOnly)]
     [InlineData(AccessLevel.SchemaOnly)]
+    [InlineData(AccessLevel.None)]
     public async Task WillAnonymizeAsync_ShouldReturnFalse_WhenAccessLevelDoesNotRequireAnonymization(AccessLevel accessLevel)
     {
-        var options = new SqlToAiOptions().WithNamedServers(Target.ServerAlias);
-        switch (accessLevel)
-        {
-            case AccessLevel.ReadWrite:
-                options.Databases.ReadWrite = [Target.QualifiedName];
-                break;
-            case AccessLevel.ReadOnly:
-                options.Databases.ReadOnly = [Target.QualifiedName];
-                break;
-            case AccessLevel.SchemaOnly:
-                options.Databases.SchemaOnly = [Target.QualifiedName];
-                break;
-        }
+        var ruleProvider = new FakeRuleProvider(false);
+        var resolver = BuildResolver(ruleProvider: ruleProvider);
 
-        var resolver = BuildResolver(options);
-        bool result = await resolver.WillAnonymizeAsync(Target, "Customers", "LastName", TestContext.Current.CancellationToken);
+        bool result = await resolver.WillAnonymizeAsync(Target, accessLevel, "Customers", "LastName", TestContext.Current.CancellationToken);
 
         Assert.False(result);
+        Assert.Empty(ruleProvider.Levels);
     }
 
     [Theory]
@@ -88,20 +71,25 @@ public sealed class AnonymizationPolicyResolverTests
     [InlineData(AccessLevel.ReadOnlyAnonymized)]
     public async Task WillAnonymizeAsync_ShouldReturnTrue_WhenAccessLevelRequiresAnonymization(AccessLevel accessLevel)
     {
-        var options = new SqlToAiOptions().WithNamedServers(Target.ServerAlias);
-        if (accessLevel == AccessLevel.ReadWriteAnonymized)
-        {
-            options.Databases.ReadWriteAnonymized = [Target.QualifiedName];
-        }
-        else
-        {
-            options.Databases.ReadOnlyAnonymized = [Target.QualifiedName];
-        }
+        var resolver = BuildResolver();
 
-        var resolver = BuildResolver(options);
-        bool result = await resolver.WillAnonymizeAsync(Target, "Customers", "LastName", TestContext.Current.CancellationToken);
+        bool result = await resolver.WillAnonymizeAsync(Target, accessLevel, "Customers", "LastName", TestContext.Current.CancellationToken);
 
         Assert.True(result);
+    }
+
+    [Theory]
+    [InlineData(AccessLevel.ReadWriteAnonymized)]
+    [InlineData(AccessLevel.ReadOnlyAnonymized)]
+    public async Task WillAnonymizeAsync_ForwardsTheCallersLevelToTheRuleLookup(AccessLevel accessLevel)
+    {
+        var ruleProvider = new FakeRuleProvider(false);
+        var resolver = BuildResolver(ruleProvider: ruleProvider);
+
+        await resolver.WillAnonymizeAsync(Target, accessLevel, "Customers", "LastName", TestContext.Current.CancellationToken);
+        await resolver.WillAnonymizeAsync(Target, accessLevel, new SqlToAi.Database.SchemaObjectIdentity(1, "dbo", "Customers", SqlToAi.Database.SchemaObjectKind.Table), "LastName", TestContext.Current.CancellationToken);
+
+        Assert.Equal([accessLevel, accessLevel], ruleProvider.Levels);
     }
 
     // -------------------------------------------------------------------------
@@ -128,9 +116,14 @@ public sealed class AnonymizationPolicyResolverTests
         Assert.True(resolver.IsTokenizationActive);
     }
 
-    private sealed class FakeRuleProvider(bool excluded) : IAnonymizationRuleProvider
+    internal sealed class FakeRuleProvider(bool excluded) : IAnonymizationRuleProvider
     {
-        public Task<bool> IsExcludedAsync(DatabaseTargetContext target, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default)
-            => Task.FromResult(excluded);
+        public List<AccessLevel> Levels { get; } = [];
+
+        public Task<bool> IsExcludedAsync(DatabaseTargetContext target, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default, AccessLevel accessLevel = AccessLevel.None)
+        {
+            Levels.Add(accessLevel);
+            return Task.FromResult(excluded);
+        }
     }
 }

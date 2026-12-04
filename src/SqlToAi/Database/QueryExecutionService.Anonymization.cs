@@ -62,6 +62,7 @@ public sealed partial class QueryExecutionService
         ResultColumn[] columns,
         bool anonymize,
         DatabaseTargetContext target,
+        AccessLevel accessLevel,
         IAnonymizationRuleProvider? ruleProvider,
         bool useTokenization,
         CancellationToken cancellationToken)
@@ -73,7 +74,7 @@ public sealed partial class QueryExecutionService
 
         var columnOrigins = GetColumnOrigins(reader);
         bool[]? centralExclusions = ruleProvider != null
-            ? await ResolveCentralExclusionsAsync(ruleProvider, target, columns, columnOrigins, cancellationToken).ConfigureAwait(false)
+            ? await ResolveCentralExclusionsAsync(ruleProvider, target, accessLevel, columns, columnOrigins, cancellationToken).ConfigureAwait(false)
             : null;
 
         return new AnonymizationContext(true, columnOrigins, centralExclusions, useTokenization, target);
@@ -84,8 +85,9 @@ public sealed partial class QueryExecutionService
         ResultColumn[] columns,
         bool anonymize,
         DatabaseTargetContext target,
+        AccessLevel accessLevel,
         CancellationToken cancellationToken) =>
-        ResolveAnonymizationContextAsync(reader, columns, anonymize, target, _anonymizationRuleProvider, _tokenizationOptions.IsUsable, cancellationToken);
+        ResolveAnonymizationContextAsync(reader, columns, anonymize, target, accessLevel, _anonymizationRuleProvider, _tokenizationOptions.IsUsable, cancellationToken);
 
     /// <summary>
     /// Resolves the central rule provider's exclusion decision once per column ordinal (not per
@@ -95,7 +97,7 @@ public sealed partial class QueryExecutionService
     /// </summary>
     private static async Task<bool[]> ResolveCentralExclusionsAsync(
         IAnonymizationRuleProvider ruleProvider,
-        DatabaseTargetContext target, ResultColumn[] columns, ColumnOrigin?[] columnOrigins, CancellationToken cancellationToken)
+        DatabaseTargetContext target, AccessLevel accessLevel, ResultColumn[] columns, ColumnOrigin?[] columnOrigins, CancellationToken cancellationToken)
     {
         var result = new bool[columnOrigins.Length];
         foreach (var column in columns)
@@ -110,7 +112,7 @@ public sealed partial class QueryExecutionService
             }
 
             result[column.Ordinal] = await ruleProvider.IsExcludedAsync(
-                target, origin.SchemaName, origin.TableName, origin.ColumnName, cancellationToken).ConfigureAwait(false);
+                target, origin.SchemaName, origin.TableName, origin.ColumnName, cancellationToken, accessLevel).ConfigureAwait(false);
         }
         return result;
     }

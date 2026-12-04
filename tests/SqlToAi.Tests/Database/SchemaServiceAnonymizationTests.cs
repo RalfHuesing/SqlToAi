@@ -37,8 +37,8 @@ public sealed class SchemaServiceAnonymizationTests
         var ruleFactory = new Anonymization.DummyConnectionFactory(ruleConnection);
         var rules = new AnonymizationRuleProvider(ruleFactory, bound, NullLogger<AnonymizationRuleProvider>.Instance);
         var schemaFactory = new DummyConnectionFactory();
-        var service = new SchemaService(schemaFactory, new SecurityGuard(bound),
-            new AccessLevelProvider(schemaFactory, bound, NullLogger<AccessLevelProvider>.Instance),
+        var catalog = TestAccess.Catalog(bound);
+        var service = new SchemaService(schemaFactory, new AccessLevelProvider(catalog), catalog,
             new MetadataProvider(schemaFactory, bound, NullLogger<MetadataProvider>.Instance),
             new AnonymizationPolicyResolver(bound, rules), bound, NullLogger<SchemaService>.Instance);
 
@@ -75,12 +75,12 @@ public sealed class SchemaServiceAnonymizationTests
         }
 
         var mockFactory = new DummyConnectionFactory();
-        var securityGuard = new SecurityGuard(Options.Create(options));
-        var accessLevelProvider = new AccessLevelProvider(mockFactory, Options.Create(options), NullLogger<AccessLevelProvider>.Instance);
+        var catalog = TestAccess.Catalog(options);
+        var accessLevelProvider = new AccessLevelProvider(catalog);
         var metadataProvider = new MetadataProvider(mockFactory, Options.Create(options), NullLogger<MetadataProvider>.Instance);
         var policyResolver = new SelectiveAnonymizePolicyResolver("Email");
 
-        var service = new SchemaService(mockFactory, securityGuard, accessLevelProvider, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
+        var service = new SchemaService(mockFactory, accessLevelProvider, catalog, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
 
         // Act
         var result = await service.GetSchemaAsync(TestConstants.QualifiedDatabaseName, "dbo.Customers", TestContext.Current.CancellationToken);
@@ -128,12 +128,12 @@ public sealed class SchemaServiceAnonymizationTests
         }
 
         var mockFactory = new DummyConnectionFactory();
-        var securityGuard = new SecurityGuard(Options.Create(options));
-        var accessLevelProvider = new AccessLevelProvider(mockFactory, Options.Create(options), NullLogger<AccessLevelProvider>.Instance);
+        var catalog = TestAccess.Catalog(options);
+        var accessLevelProvider = new AccessLevelProvider(catalog);
         var metadataProvider = new MetadataProvider(mockFactory, Options.Create(options), NullLogger<MetadataProvider>.Instance);
         var policyResolver = new SearchableAnonymizePolicyResolver("Email");
 
-        var service = new SchemaService(mockFactory, securityGuard, accessLevelProvider, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
+        var service = new SchemaService(mockFactory, accessLevelProvider, catalog, metadataProvider, policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
 
         // Act
         var result = await service.GetSchemaAsync(TestConstants.QualifiedDatabaseName, "dbo.Customers", TestContext.Current.CancellationToken);

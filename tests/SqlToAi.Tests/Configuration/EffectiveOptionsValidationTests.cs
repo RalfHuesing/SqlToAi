@@ -13,9 +13,9 @@ public sealed class EffectiveOptionsValidationTests
         { "missing-server", "SqlToAi.Servers" },
         { "empty-address", "Server" },
         { "invalid-alias", "Server alias" },
-        { "unqualified-grant", "SqlToAi.Databases.ReadWrite" },
-        { "unknown-grant", "SqlToAi.Databases.ReadOnly" },
-        { "unknown-anonymized-write-grant", "SqlToAi.Databases.ReadWriteAnonymized" },
+        { "incomplete-global-login", "SqlToAi:Logins:ReadOnly" },
+        { "incomplete-server-login", "SqlToAi:Servers:primary:Logins:ReadWrite" },
+        { "negative-discovery-ttl", "SqlToAi.Discovery.CacheTtlSeconds" },
         { "schema-count", "SqlToAi.SchemaBatch.MaxInputCount" },
         { "schema-bytes", "SqlToAi.SchemaBatch.MaxResponseBytes" },
         { "app-retention", "SqlToAi.Logging.AppLog.RetainedFileCount" },
@@ -90,13 +90,13 @@ public sealed class EffectiveOptionsValidationTests
     }
 
     [Fact]
-    public void DirectAndBoundOptions_ValidateExpandedGrantsAndKeepResolvedProviderSql()
+    public void DirectAndBoundOptions_ValidateExpandedLoginsAndKeepResolvedProviderSql()
     {
         using var temp = TestTempDirectory.Create();
         const string sql = "SELECT 1 -- retained.sql";
         string sqlPath = temp.CreateFile("metadata.sql", sql);
         var configuration = CreateConfiguration();
-        configuration["SqlToAi:Databases:ReadWrite:0"] = "PRIMARY/%COMPUTERNAME%";
+        configuration["SqlToAi:Servers:primary:Logins:ReadWrite:UserId"] = "%COMPUTERNAME%";
         configuration["SqlToAi:Servers:primary:MetadataProvider:TableMetadataQuery"] = "metadata.sql";
         var direct = configuration.GetSection("SqlToAi").Get<SqlToAiOptions>()!;
         using var services = Program.BuildServiceProvider(configuration, direct, temp.DirectoryPath);
@@ -108,7 +108,7 @@ public sealed class EffectiveOptionsValidationTests
             ConfigurationResolver.Resolve(options, temp.DirectoryPath);
             ConfigurationResolver.Validate(options);
             string expectedDatabase = Environment.GetEnvironmentVariable("COMPUTERNAME") ?? Environment.MachineName;
-            Assert.Equal($"PRIMARY/{expectedDatabase}", Assert.Single(options.Databases.ReadWrite));
+            Assert.Equal(expectedDatabase, options.Servers["primary"].Logins.ReadWrite.UserId);
             Assert.Equal(sql, options.Servers["primary"].MetadataProvider.TableMetadataQuery);
             Assert.Equal(temp.DirectoryPath, options.ResolvedRootDirectory);
         }
@@ -122,16 +122,17 @@ public sealed class EffectiveOptionsValidationTests
         var settings = new Dictionary<string, string?>
         {
             ["SqlToAi:Servers:primary:Server"] = "test-host",
-            ["SqlToAi:Servers:primary:Password"] = "credential-marker"
+            ["SqlToAi:Servers:primary:Logins:ReadWrite:UserId"] = "service-login",
+            ["SqlToAi:Servers:primary:Logins:ReadWrite:Password"] = "credential-marker"
         };
         switch (invalidSetting)
         {
             case "missing-server": settings.Clear(); break;
             case "empty-address": settings["SqlToAi:Servers:primary:Server"] = " "; break;
             case "invalid-alias": settings["SqlToAi:Servers:bad.alias:Server"] = "host"; break;
-            case "unqualified-grant": settings["SqlToAi:Databases:ReadWrite:0"] = "AppDb"; break;
-            case "unknown-grant": settings["SqlToAi:Databases:ReadOnly:0"] = "unknown/AppDb"; break;
-            case "unknown-anonymized-write-grant": settings["SqlToAi:Databases:ReadWriteAnonymized:0"] = "unknown/AppDb"; break;
+            case "incomplete-global-login": settings["SqlToAi:Logins:ReadOnly:UserId"] = "global-login"; break;
+            case "incomplete-server-login": settings.Remove("SqlToAi:Servers:primary:Logins:ReadWrite:UserId"); break;
+            case "negative-discovery-ttl": settings["SqlToAi:Discovery:CacheTtlSeconds"] = "-1"; break;
             case "schema-count": settings["SqlToAi:SchemaBatch:MaxInputCount"] = "0"; break;
             case "schema-bytes": settings["SqlToAi:SchemaBatch:MaxResponseBytes"] = "-1"; break;
             case "app-retention": settings["SqlToAi:Logging:AppLog:RetainedFileCount"] = "0"; break;

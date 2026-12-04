@@ -19,23 +19,40 @@ public sealed class AccessLevelProviderIntegrationTests
     }
 
     [Fact]
-    public async Task GetTargetAccessLevelAsync_ShouldReturnConfiguredLevel_ForAllowedDatabase()
+    public async Task GetTargetAccessLevelAsync_ShouldReturnTheLevelOfTheLoginThatReachesTheDatabase()
     {
-        var level = await _fx.AccessLevelProvider.GetTargetAccessLevelAsync(new DatabaseTargetContext(_server, _db), TestContext.Current.CancellationToken);
-        Assert.NotEqual(AccessLevel.None, level);
+        var result = await _fx.AccessLevelProvider.GetTargetAccessLevelAsync(new DatabaseTargetContext(_server, _db), TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsSuccess, IntegrationAssertions.FormatFailure(result));
+        Assert.Equal(AccessLevel.ReadWrite, result.Value);
     }
 
     [Fact]
-    public async Task GetTargetAccessLevelAsync_ShouldReturnNone_ForUnconfiguredDatabase()
+    public async Task GetTargetAccessLevelAsync_ShouldReturnNone_ForUnknownDatabase()
     {
-        var level = await _fx.AccessLevelProvider.GetTargetAccessLevelAsync(new DatabaseTargetContext(_server, "UnknownDatabase999"), TestContext.Current.CancellationToken);
-        Assert.Equal(AccessLevel.None, level);
+        var result = await _fx.AccessLevelProvider.GetTargetAccessLevelAsync(new DatabaseTargetContext(_server, "UnknownDatabase999"), TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsSuccess, IntegrationAssertions.FormatFailure(result));
+        Assert.Equal(AccessLevel.None, result.Value);
     }
 
     [Fact]
     public async Task GetTargetAccessLevelAsync_ShouldReturnNone_ForEmptyDatabaseName()
     {
-        var level = await _fx.AccessLevelProvider.GetTargetAccessLevelAsync(new DatabaseTargetContext(_server, ""), TestContext.Current.CancellationToken);
-        Assert.Equal(AccessLevel.None, level);
+        var result = await _fx.AccessLevelProvider.GetTargetAccessLevelAsync(new DatabaseTargetContext(_server, ""), TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsSuccess, IntegrationAssertions.FormatFailure(result));
+        Assert.Equal(AccessLevel.None, result.Value);
+    }
+
+    [Fact]
+    public async Task ListDatabasesAsync_ShouldContainTheDemoDatabaseAndNoSystemDatabases()
+    {
+        var result = await _fx.Catalog.ListDatabasesAsync(_server, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsSuccess, IntegrationAssertions.FormatFailure(result));
+        Assert.Contains(_db, result.Value, StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain("master", result.Value, StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain("tempdb", result.Value, StringComparer.OrdinalIgnoreCase);
     }
 }

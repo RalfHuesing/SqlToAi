@@ -240,7 +240,7 @@ public sealed class MetadataProviderTests
 
         // Act
         using var connection = SecondaryConnectionBuilder.CreateForOwner(
-            Target, options.Servers[ServerAlias], options.Servers[ServerAlias].MetadataProvider, SecondaryConnectionBuilder.MetadataApplicationName, mockFactory);
+            Target, AccessLevel.ReadOnly, options.Servers[ServerAlias], options.Servers[ServerAlias].MetadataProvider, SecondaryConnectionBuilder.MetadataApplicationName, mockFactory);
 
         // Assert
         Assert.NotNull(connection);
@@ -310,7 +310,7 @@ public sealed class MetadataProviderTests
 
         // Act
         using var connection = (SqlConnection)SecondaryConnectionBuilder.CreateForOwner(
-            Target, options.Servers[ServerAlias], metadata, SecondaryConnectionBuilder.MetadataApplicationName, mockFactory);
+            Target, AccessLevel.ReadOnly, options.Servers[ServerAlias], metadata, SecondaryConnectionBuilder.MetadataApplicationName, mockFactory);
 
         // Assert
         Assert.NotNull(connection);
@@ -336,7 +336,7 @@ public sealed class MetadataProviderTests
 
         // Act
         using var connection = (SqlConnection)SecondaryConnectionBuilder.CreateForOwner(
-            Target, options.Servers[ServerAlias], metadata, SecondaryConnectionBuilder.MetadataApplicationName, mockFactory);
+            Target, AccessLevel.ReadOnly, options.Servers[ServerAlias], metadata, SecondaryConnectionBuilder.MetadataApplicationName, mockFactory);
 
         // Assert
         Assert.NotNull(connection);
@@ -365,7 +365,7 @@ public sealed class MetadataProviderTests
         var server = options.Servers["primary"];
         var target = new DatabaseTargetContext("primary", "TargetDb");
         using var connection = (SqlConnection)SecondaryConnectionBuilder.CreateForOwner(
-            target, server, server.MetadataProvider, SecondaryConnectionBuilder.MetadataApplicationName, new DummyConnectionFactory());
+            target, AccessLevel.ReadOnly, server, server.MetadataProvider, SecondaryConnectionBuilder.MetadataApplicationName, new DummyConnectionFactory());
 
         var builder = new SqlConnectionStringBuilder(connection.ConnectionString);
         Assert.Equal("MetadataDb", builder.InitialCatalog);
@@ -390,7 +390,7 @@ public sealed class MetadataProviderTests
 
         // Act & Assert
         Assert.Throws<InvalidOperationException>(() => SecondaryConnectionBuilder.CreateForOwner(
-            Target, options.Servers[ServerAlias], metadata, SecondaryConnectionBuilder.MetadataApplicationName, mockFactory));
+            Target, AccessLevel.ReadOnly, options.Servers[ServerAlias], metadata, SecondaryConnectionBuilder.MetadataApplicationName, mockFactory));
     }
 
 }

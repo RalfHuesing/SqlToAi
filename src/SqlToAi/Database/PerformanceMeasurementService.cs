@@ -75,8 +75,8 @@ public sealed class PerformanceMeasurementService : IPerformanceMeasurementServi
 
         try
         {
-            await using var connection = _dependencies.ConnectionFactory.CreateTargetConnection(target);
-            await PrimaryConnection.OpenTargetAsync(connection, target, cancellationToken);
+            await using var connection = _dependencies.ConnectionFactory.CreateTargetConnection(target, safetyResult.Value.AccessLevel);
+            await PrimaryConnection.OpenTargetAsync(connection, target, safetyResult.Value.AccessLevel, cancellationToken);
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
 
             PerformanceMeasurementResult result;

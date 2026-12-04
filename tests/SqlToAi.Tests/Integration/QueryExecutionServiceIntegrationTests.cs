@@ -3,6 +3,7 @@ using SqlToAi.Configuration;
 using SqlToAi.Database;
 using SqlToAi.Domain;
 using SqlToAi.Security;
+using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Integration;
 
@@ -86,14 +87,7 @@ public sealed class QueryExecutionServiceIntegrationTests
         // Even though the rollback protects the DB, the pipeline must reject the statement
         // up front so it never reaches the server.
         // We force ReadOnly access level to test the read-only guard.
-        var customAccessProvider = new FakeAccessLevelProvider(AccessLevel.ReadOnly);
-        var customValidator = new QuerySafetyValidator(_fx.SecurityGuard, customAccessProvider, _fx.ReadOnlyGuard);
-        var service = new QueryExecutionService(
-            _fx.ConnectionFactory,
-            customValidator,
-            new AnonymizationDependencies(_fx.Anonymizer),
-            Microsoft.Extensions.Options.Options.Create(_fx.Options),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<QueryExecutionService>.Instance);
+        var service = BuildExecutionServiceWithOptions(_fx.Options, new FakeAccessLevelProvider(AccessLevel.ReadOnly));
 
         var result = await service.ExecuteQueryAsync(
             _target,
@@ -116,14 +110,7 @@ public sealed class QueryExecutionServiceIntegrationTests
         // underlying SQL permissions) â€” exactly the "shared login controlled via AccessCheckSql"
         // scenario the finding describes. Proves both that the call is rejected AND that no row
         // was actually deleted.
-        var customAccessProvider = new FakeAccessLevelProvider(AccessLevel.ReadOnly);
-        var customValidator = new QuerySafetyValidator(_fx.SecurityGuard, customAccessProvider, _fx.ReadOnlyGuard);
-        var service = new QueryExecutionService(
-            _fx.ConnectionFactory,
-            customValidator,
-            new AnonymizationDependencies(_fx.Anonymizer),
-            Microsoft.Extensions.Options.Options.Create(_fx.Options),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<QueryExecutionService>.Instance);
+        var service = BuildExecutionServiceWithOptions(_fx.Options, new FakeAccessLevelProvider(AccessLevel.ReadOnly));
 
         long countBefore = await CountFakeProjectsAsync();
 
@@ -142,7 +129,7 @@ public sealed class QueryExecutionServiceIntegrationTests
 
     private async Task<long> CountFakeProjectsAsync()
     {
-        await using var connection = _fx.ConnectionFactory.CreateTargetConnection(new DatabaseTargetContext(_server, _db));
+        await using var connection = _fx.ConnectionFactory.CreateTargetConnection(new DatabaseTargetContext(_server, _db), AccessLevel.ReadWrite);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
         return await DatabaseCommandExecutor.QueryFirstOrDefaultAsync(connection,
             "SELECT COUNT(*) FROM dbo.FakeProjects", static row => row.GetInt64(0), TestContext.Current.CancellationToken);
@@ -150,7 +137,7 @@ public sealed class QueryExecutionServiceIntegrationTests
 
     private async Task<long> CountProjectMarkerAsync(string marker)
     {
-        await using var connection = _fx.ConnectionFactory.CreateTargetConnection(new DatabaseTargetContext(_server, _db));
+        await using var connection = _fx.ConnectionFactory.CreateTargetConnection(new DatabaseTargetContext(_server, _db), AccessLevel.ReadWrite);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
         return await DatabaseCommandExecutor.QueryFirstOrDefaultAsync(connection,
             "SELECT COUNT_BIG(*) FROM dbo.FakeProjects WHERE ProjectName = @Marker",
@@ -160,7 +147,7 @@ public sealed class QueryExecutionServiceIntegrationTests
 
     private async Task DeleteProjectMarkerAsync(string marker)
     {
-        await using var connection = _fx.ConnectionFactory.CreateTargetConnection(new DatabaseTargetContext(_server, _db));
+        await using var connection = _fx.ConnectionFactory.CreateTargetConnection(new DatabaseTargetContext(_server, _db), AccessLevel.ReadWrite);
         await connection.OpenAsync(CancellationToken.None);
         await using var command = connection.CreateCommand();
         command.CommandText = "DELETE FROM dbo.FakeProjects WHERE ProjectName = @Marker";
@@ -256,7 +243,7 @@ public sealed class QueryExecutionServiceIntegrationTests
     private SqlToAi.Configuration.SqlToAiOptions CloneOptions() => new()
     {
         Servers = _fx.Options.Servers,
-        Databases = _fx.Options.Databases,
+        Logins = _fx.Options.Logins,
         Anonymizer = _fx.Options.Anonymizer,
         QueryExecution = new SqlToAi.Configuration.QueryExecutionOptions
         {
@@ -269,11 +256,15 @@ public sealed class QueryExecutionServiceIntegrationTests
     {
         var optionsWrapper = Microsoft.Extensions.Options.Options.Create(options);
         var safetyValidator = new QuerySafetyValidator(
-            _fx.SecurityGuard,
             customAccessProvider ?? _fx.AccessLevelProvider,
             _fx.ReadOnlyGuard);
+        // Every connection uses the login of the level the operation runs at, so a level forced by a fake
+        // provider needs a factory that holds a login for it.
+        IDatabaseConnectionFactory factory = customAccessProvider is FakeAccessLevelProvider forced
+            ? _fx.CreateFactoryWithLoginFor(forced.Level)
+            : _fx.ConnectionFactory;
         return new QueryExecutionService(
-            _fx.ConnectionFactory,
+            factory,
             safetyValidator,
             new AnonymizationDependencies(new Anonymizer(optionsWrapper, new TokenVault())),
             optionsWrapper,
@@ -283,13 +274,5 @@ public sealed class QueryExecutionServiceIntegrationTests
     private static int CountNonEmptyLines(string s) =>
         s.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length;
 
-    private sealed class FakeAccessLevelProvider(AccessLevel level) : IAccessLevelProvider
-    {
-        public Task<SqlToAi.Domain.AccessLevel> GetTargetAccessLevelAsync(SqlToAi.Domain.DatabaseTargetContext target, CancellationToken cancellationToken = default)
-            => Task.FromResult(level);
-
-        public Task<AccessLevel> GetAccessLevelAsync(string databaseName, CancellationToken cancellationToken = default)
-            => Task.FromResult(level);
-    }
 }
 

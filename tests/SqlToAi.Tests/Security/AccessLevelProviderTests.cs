@@ -1,7 +1,7 @@
-using Microsoft.Extensions.Options;
 using SqlToAi.Configuration;
 using SqlToAi.Domain;
 using SqlToAi.Security;
+using SqlToAi.Tests.TestSupport;
 using Xunit;
 
 namespace SqlToAi.Tests.Security;
@@ -10,27 +10,26 @@ public sealed class AccessLevelProviderTests
 {
     private static readonly DatabaseTargetContext Target = new("primary", "DemoDB");
 
-    [Fact]
-    public async Task GetTargetAccessLevelAsync_ShouldReturnNone_WhenServerNotConfigured()
+    private static async Task<AccessLevel> LevelAsync(SqlToAiOptions options, DatabaseTargetContext target)
     {
-        var options = new SqlToAiOptions();
-        var provider = new AccessLevelProvider(Options.Create(options));
-
-        var level = await provider.GetTargetAccessLevelAsync(Target, TestContext.Current.CancellationToken);
-
-        Assert.Equal(AccessLevel.None, level);
+        var result = await TestAccess.Provider(options).GetTargetAccessLevelAsync(target, TestContext.Current.CancellationToken);
+        Assert.True(result.IsSuccess);
+        return result.Value;
     }
 
     [Fact]
-    public async Task GetTargetAccessLevelAsync_ShouldReturnNone_WhenTargetIsNotInAnyList()
+    public async Task GetTargetAccessLevelAsync_ShouldReturnNone_WhenServerNotConfigured()
+    {
+        Assert.Equal(AccessLevel.None, await LevelAsync(new SqlToAiOptions(), Target));
+    }
+
+    [Fact]
+    public async Task GetTargetAccessLevelAsync_ShouldReturnNone_WhenTargetIsNotDiscoveredForAnyLevel()
     {
         var options = new SqlToAiOptions().WithNamedServers("primary");
         options.Databases.ReadWrite = ["primary/AllowedDB"];
-        var provider = new AccessLevelProvider(Options.Create(options));
 
-        var level = await provider.GetTargetAccessLevelAsync(new DatabaseTargetContext("primary", "UnknownDB"), TestContext.Current.CancellationToken);
-
-        Assert.Equal(AccessLevel.None, level);
+        Assert.Equal(AccessLevel.None, await LevelAsync(options, new DatabaseTargetContext("primary", "UnknownDB")));
     }
 
     [Theory]
@@ -39,52 +38,26 @@ public sealed class AccessLevelProviderTests
     [InlineData("ReadOnly", "ArchiveDB", AccessLevel.ReadOnly)]
     [InlineData("ReadOnlyAnonymized", "CustomerDB", AccessLevel.ReadOnlyAnonymized)]
     [InlineData("SchemaOnly", "SystemDB", AccessLevel.SchemaOnly)]
-    public async Task GetTargetAccessLevelAsync_ShouldReturnCorrectLevel_WhenConfiguredInSpecificList(
-        string listName, string dbName, AccessLevel expectedLevel)
+    public async Task GetTargetAccessLevelAsync_ShouldReturnCorrectLevel_WhenDiscoveredForOneLevel(
+        string levelName, string dbName, AccessLevel expectedLevel)
     {
         var options = new SqlToAiOptions().WithNamedServers("primary");
-        string qualified = $"primary/{dbName}";
-        switch (listName)
-        {
-            case "ReadWrite":
-                options.Databases.ReadWrite = [qualified];
-                break;
-            case "ReadWriteAnonymized":
-                options.Databases.ReadWriteAnonymized = [qualified];
-                break;
-            case "ReadOnly":
-                options.Databases.ReadOnly = [qualified];
-                break;
-            case "ReadOnlyAnonymized":
-                options.Databases.ReadOnlyAnonymized = [qualified];
-                break;
-            case "SchemaOnly":
-                options.Databases.SchemaOnly = [qualified];
-                break;
-        }
+        options.Databases.For(Enum.Parse<AccessLevel>(levelName)).Add($"primary/{dbName}");
 
-        var provider = new AccessLevelProvider(Options.Create(options));
-
-        var level = await provider.GetTargetAccessLevelAsync(new DatabaseTargetContext("primary", dbName.ToLowerInvariant()), TestContext.Current.CancellationToken);
-
-        Assert.Equal(expectedLevel, level);
+        Assert.Equal(expectedLevel,
+            await LevelAsync(options, new DatabaseTargetContext("primary", dbName.ToLowerInvariant())));
     }
 
     [Fact]
     public async Task GetTargetAccessLevelAsync_ShouldResolveConflictsUsingMostRestrictiveLevel()
     {
         var options = new SqlToAiOptions().WithNamedServers("primary");
-        options.Databases.ReadWrite = ["primary/ConflictedDB"];
-        options.Databases.ReadWriteAnonymized = ["primary/ConflictedDB"];
-        options.Databases.ReadOnly = ["primary/ConflictedDB"];
-        options.Databases.ReadOnlyAnonymized = ["primary/ConflictedDB"];
-        options.Databases.SchemaOnly = ["primary/ConflictedDB"];
+        foreach (AccessLevel level in LevelLogins.Levels)
+        {
+            options.Databases.For(level).Add("primary/ConflictedDB");
+        }
 
-        var provider = new AccessLevelProvider(Options.Create(options));
-
-        var level = await provider.GetTargetAccessLevelAsync(new DatabaseTargetContext("primary", "ConflictedDB"), TestContext.Current.CancellationToken);
-
-        Assert.Equal(AccessLevel.SchemaOnly, level);
+        Assert.Equal(AccessLevel.SchemaOnly, await LevelAsync(options, new DatabaseTargetContext("primary", "ConflictedDB")));
     }
 
     [Theory]
@@ -98,27 +71,9 @@ public sealed class AccessLevelProviderTests
         var options = new SqlToAiOptions().WithNamedServers("primary");
         const string qualified = "primary/SharedDB";
         options.Databases.ReadWriteAnonymized = [qualified];
-        switch (overlappingLevel)
-        {
-            case AccessLevel.ReadOnly:
-                options.Databases.ReadOnly = [qualified];
-                break;
-            case AccessLevel.ReadOnlyAnonymized:
-                options.Databases.ReadOnlyAnonymized = [qualified];
-                break;
-            case AccessLevel.ReadWrite:
-                options.Databases.ReadWrite = [qualified];
-                break;
-            case AccessLevel.SchemaOnly:
-                options.Databases.SchemaOnly = [qualified];
-                break;
-        }
+        options.Databases.For(overlappingLevel).Add(qualified);
 
-        var provider = new AccessLevelProvider(Options.Create(options));
-
-        var level = await provider.GetTargetAccessLevelAsync(new DatabaseTargetContext("primary", "SharedDB"), TestContext.Current.CancellationToken);
-
-        Assert.Equal(expectedLevel, level);
+        Assert.Equal(expectedLevel, await LevelAsync(options, new DatabaseTargetContext("primary", "SharedDB")));
     }
 
     [Fact]
@@ -128,10 +83,27 @@ public sealed class AccessLevelProviderTests
         options.Databases.ReadWrite = ["primary/SharedDB"];
         options.Databases.ReadOnly = ["primary/SharedDB"];
 
-        var provider = new AccessLevelProvider(Options.Create(options));
+        Assert.Equal(AccessLevel.ReadOnly, await LevelAsync(options, new DatabaseTargetContext("primary", "SharedDB")));
+    }
 
-        var level = await provider.GetTargetAccessLevelAsync(new DatabaseTargetContext("primary", "SharedDB"), TestContext.Current.CancellationToken);
+    [Fact]
+    public async Task GetTargetAccessLevelAsync_ShouldReturnTheCatalogError_WhenDiscoveryFailed()
+    {
+        var error = SqlToAiError.InfrastructureError("discovery failed");
+        var provider = new AccessLevelProvider(new FailingCatalog(error));
 
-        Assert.Equal(AccessLevel.ReadOnly, level);
+        var result = await provider.GetTargetAccessLevelAsync(Target, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(error, result.Error);
+    }
+
+    private sealed class FailingCatalog(SqlToAiError error) : IDatabaseAccessCatalog
+    {
+        public Task<Result<TargetAccess>> GetAccessAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Result<TargetAccess>>(error);
+
+        public Task<Result<IReadOnlyList<string>>> ListDatabasesAsync(string serverAlias, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Result<IReadOnlyList<string>>>(error);
     }
 }

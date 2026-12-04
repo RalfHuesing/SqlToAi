@@ -2,7 +2,6 @@ using Microsoft.Extensions.Options;
 using SqlToAi.Configuration;
 using SqlToAi.Database;
 using SqlToAi.Domain;
-using SqlToAi.Security;
 
 namespace SqlToAi.Anonymization;
 
@@ -16,65 +15,37 @@ public sealed class AnonymizationPolicyResolver : IAnonymizationPolicyResolver
 {
     private readonly SqlToAiOptions _options;
     private readonly IAnonymizationRuleProvider _ruleProvider;
-    private readonly IAccessLevelProvider _accessLevelProvider;
-
-    /// <summary>Initializes a new instance of the <see cref="AnonymizationPolicyResolver"/> class.</summary>
-    public AnonymizationPolicyResolver(
-        IOptions<SqlToAiOptions> options,
-        IAnonymizationRuleProvider ruleProvider,
-        IAccessLevelProvider accessLevelProvider)
-    {
-        _options = options.Value;
-        _ruleProvider = ruleProvider;
-        _accessLevelProvider = accessLevelProvider;
-    }
 
     /// <summary>Initializes a new instance of the <see cref="AnonymizationPolicyResolver"/> class.</summary>
     public AnonymizationPolicyResolver(
         IOptions<SqlToAiOptions> options,
         IAnonymizationRuleProvider ruleProvider)
-        : this(options, ruleProvider, new AccessLevelProvider(options))
     {
+        _options = options.Value;
+        _ruleProvider = ruleProvider;
     }
 
     /// <inheritdoc/>
-    public async Task<bool> WillAnonymizeAsync(DatabaseTargetContext target, string tableName, string columnName, CancellationToken cancellationToken = default)
+    public async Task<bool> WillAnonymizeAsync(DatabaseTargetContext target, AccessLevel accessLevel, string tableName, string columnName, CancellationToken cancellationToken = default)
     {
-        if (!_options.Anonymizer.Enabled)
+        if (!_options.Anonymizer.Enabled || !accessLevel.RequiresAnonymization())
         {
             return false;
         }
 
-        var accessLevel = await _accessLevelProvider.GetTargetAccessLevelAsync(target, cancellationToken);
-        if (!accessLevel.RequiresAnonymization())
-        {
-            return false;
-        }
-
-        if (await _ruleProvider.IsExcludedAsync(target, string.Empty, tableName, columnName, cancellationToken))
-        {
-            return false;
-        }
-
-        return true;
+        return !await _ruleProvider.IsExcludedAsync(target, string.Empty, tableName, columnName, cancellationToken, accessLevel);
     }
 
     /// <inheritdoc/>
-    public async Task<bool> WillAnonymizeAsync(DatabaseTargetContext target, SchemaObjectIdentity identity, string columnName, CancellationToken cancellationToken = default)
+    public async Task<bool> WillAnonymizeAsync(DatabaseTargetContext target, AccessLevel accessLevel, SchemaObjectIdentity identity, string columnName, CancellationToken cancellationToken = default)
     {
-        if (!_options.Anonymizer.Enabled)
-        {
-            return false;
-        }
-
-        var accessLevel = await _accessLevelProvider.GetTargetAccessLevelAsync(target, cancellationToken);
-        if (!accessLevel.RequiresAnonymization())
+        if (!_options.Anonymizer.Enabled || !accessLevel.RequiresAnonymization())
         {
             return false;
         }
 
         return !await _ruleProvider.IsExcludedAsync(
-            target, identity.SchemaName, identity.ObjectName, columnName, cancellationToken);
+            target, identity.SchemaName, identity.ObjectName, columnName, cancellationToken, accessLevel);
     }
 
     /// <inheritdoc/>

@@ -38,19 +38,14 @@ public sealed class ExplainQueryServiceTests
         public string? LastQuery { get; private set; }
         public object? LastParameters { get; private set; }
         public Result<string>? NextResult { get; set; }
+        public AccessLevel? LastLevel { get; private set; }
 
         public Task<Result<string>> ExecuteShowplanAsync(
-            string databaseName, string query, object? parameters = null, CancellationToken cancellationToken = default)
-        {
-            CallCount++;
-            return Task.FromResult(NextResult ?? Result<string>.Success(SampleShowplanXml));
-        }
-
-        public Task<Result<string>> ExecuteShowplanAsync(
-            DatabaseTargetContext target, string query, object? parameters = null, CancellationToken cancellationToken = default)
+            DatabaseTargetContext target, AccessLevel accessLevel, string query, object? parameters = null, CancellationToken cancellationToken = default)
         {
             CallCount++;
             LastTarget = target;
+            LastLevel = accessLevel;
             LastQuery = query;
             LastParameters = parameters;
             return Task.FromResult(NextResult ?? Result<string>.Success(SampleShowplanXml));
@@ -62,16 +57,10 @@ public sealed class ExplainQueryServiceTests
         public int CallCount { get; private set; }
         public AccessLevel LevelToReturn { get; set; } = AccessLevel.ReadOnly;
 
-        public Task<AccessLevel> GetTargetAccessLevelAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default)
+        public Task<Result<AccessLevel>> GetTargetAccessLevelAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default)
         {
             CallCount++;
-            return Task.FromResult(LevelToReturn);
-        }
-
-        public Task<AccessLevel> GetAccessLevelAsync(string databaseName, CancellationToken cancellationToken = default)
-        {
-            CallCount++;
-            return Task.FromResult(LevelToReturn);
+            return Task.FromResult(Result<AccessLevel>.Success(LevelToReturn));
         }
     }
 
@@ -84,24 +73,25 @@ public sealed class ExplainQueryServiceTests
         options.Servers["srv1"].ExcludedDatabases = ["ExcludedDb"];
         configure?.Invoke(options);
 
-        var bound = Options.Create(options);
-        var guard = new SecurityGuard(bound);
-        var readOnlyGuard = new ReadOnlyGuard();
-        var statementGuard = new ExplainQueryStatementGuard(guard, readOnlyGuard);
-        var execService = new TrackingShowplanExecutionService();
-        var parser = new ShowplanXmlParser(bound);
         var accessProvider = new TrackingAccessLevelProvider { LevelToReturn = defaultAccess };
+        var (service, execService) = Compose(options, accessProvider);
+        return (service, execService, accessProvider);
+    }
 
+    private static (ExplainQueryService Service, TrackingShowplanExecutionService ExecService) Compose(
+        SqlToAiOptions options, IAccessLevelProvider accessProvider)
+    {
+        var bound = Options.Create(options);
+        var statementGuard = new ExplainQueryStatementGuard(new ReadOnlyGuard());
+        var execService = new TrackingShowplanExecutionService();
         var service = new ExplainQueryService(
             execService,
-            parser,
+            new ShowplanXmlParser(bound),
             statementGuard,
-            guard,
             accessProvider,
             bound,
             NullLogger<ExplainQueryService>.Instance);
-
-        return (service, execService, accessProvider);
+        return (service, execService);
     }
 
     // =========================================================================
@@ -140,13 +130,31 @@ public sealed class ExplainQueryServiceTests
     [Fact]
     public async Task ExplainQuery_ExcludedDatabase_ReturnsSafetyCheckFailed_WithoutConnecting()
     {
-        var (service, exec, access) = CreateService();
+        // The login reaches ExcludedDb, but the server's exclusion list removes it from every level.
+        var options = new SqlToAiOptions().WithNamedServers("srv1");
+        options.Databases.ReadOnly = ["srv1/ExcludedDb"];
+        options.Servers["srv1"].ExcludedDatabases = ["ExcludedDb"];
+        var (service, exec) = Compose(options, TestAccess.Provider(options));
+
         var result = await service.ExplainQueryAsync("srv1/ExcludedDb", "SELECT 1", null, TestContext.Current.CancellationToken);
 
         Assert.True(result.IsFailure);
         Assert.Equal(SqlToAiError.SafetyCheckFailedCode, result.Error.Code);
         Assert.Equal(0, exec.CallCount);
-        Assert.Equal(0, access.CallCount);
+    }
+
+    [Fact]
+    public async Task ExplainQuery_FailingLevelLookup_ReturnsTheErrorWithoutShowplanConnection()
+    {
+        var options = new SqlToAiOptions().WithNamedServers("srv1");
+        var error = SqlToAiError.InfrastructureError("No login could verify access.");
+        var (service, exec) = Compose(options, new FailingAccessLevelProvider(error));
+
+        var result = await service.ExplainQueryAsync("srv1/SharedDb", "SELECT 1", null, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(error.Code, result.Error.Code);
+        Assert.Equal(0, exec.CallCount);
     }
 
     // =========================================================================
@@ -265,6 +273,7 @@ public sealed class ExplainQueryServiceTests
         Assert.Equal(1, access.CallCount);
         Assert.Equal("srv1/SharedDb", result.Value.Target);
         Assert.Equal("estimated", result.Value.PlanKind);
+        Assert.Equal(level, exec.LastLevel);
     }
 
     // =========================================================================

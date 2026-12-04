@@ -106,13 +106,16 @@ public sealed class PrimaryConnectionFailureTests
     }
 
     [Fact]
-    public async Task ListDatabases_NonTlsFailure_PreservesConfiguredFallbackAndSafeLog()
+    public async Task ListDatabases_NonTlsFailure_FailsClosedWithSafeErrorAndLog()
     {
         using var harness = new FailureHarness(new InvalidOperationException(RawMarker));
         var result = await harness.Schema.ListDatabasesAsync(TestTargets.ServerAlias, TestContext.Current.CancellationToken);
-        Assert.True(result.IsSuccess);
-        Assert.Contains(TestConstants.QualifiedDatabaseName, result.Value);
-        AssertSafe(string.Join(",", result.Value), harness);
+
+        // The only login failed: no configured fallback list exists any more, so the call reports the failure.
+        Assert.True(result.IsFailure);
+        Assert.Equal(SqlToAiError.InfrastructureErrorCode, result.Error.Code);
+        Assert.Contains("SqlToAi:Servers", result.Error.Message);
+        AssertSafe(result.Error.Message, harness);
     }
 
     [Fact]
@@ -161,7 +164,13 @@ public sealed class PrimaryConnectionFailureTests
         foreach (var (message, exception) in harness.Log.Entries)
         {
             Assert.DoesNotContain("marker", message);
-            Assert.NotNull(exception);
+            if (exception is null)
+            {
+                // Discovery logs a message without an exception; it names the login settings instead.
+                Assert.Contains("SqlToAi:", message);
+                continue;
+            }
+
             Assert.Contains("SqlToAi:Servers", exception.Message);
             Assert.DoesNotContain("marker", exception.ToString());
             Assert.Null(exception.InnerException);
@@ -178,12 +187,13 @@ public sealed class PrimaryConnectionFailureTests
             Factory = new FailingOpenFactory(failure);
             _loggers = LoggerFactory.Create(builder => builder.AddProvider(Log));
             var configuration = new SqlToAiOptions().WithNamedServers(TestTargets.ServerAlias);
-            configuration.Databases.ReadWrite = [TestConstants.QualifiedDatabaseName];
+            // Database listing discovers through the ReadWrite login, so its open failure reaches the callers.
+            configuration.Logins.ReadWrite.IntegratedSecurity = true;
             var options = Options.Create(configuration);
             var safety = new FakeQuerySafetyValidator(new QuerySafetyCheckResult(level, level == AccessLevel.ReadWrite));
-            var security = new FakeSecurityGuard(true);
             var access = new FakeAccessLevelProvider(level);
-            Schema = new SchemaService(Factory, security, access,
+            Schema = new SchemaService(Factory, access,
+                new DatabaseAccessCatalog(Factory, options, _loggers.CreateLogger<DatabaseAccessCatalog>()),
                 new MetadataProvider(Factory, options, _loggers.CreateLogger<MetadataProvider>()),
                 new AlwaysAllowPolicyResolver(), options, _loggers.CreateLogger<SchemaService>());
             var query = new QueryExecutionService(Factory, safety,
@@ -194,15 +204,15 @@ public sealed class PrimaryConnectionFailureTests
             var comparison = new QueryComparisonService(dependencies, _loggers.CreateLogger<QueryComparisonService>());
             var analysis = new DatabaseAnalysisServices(performance, comparison,
                 new OptimizationBenchmarkService(comparison, performance, options),
-                new IndexSuggestionService(Factory, security, access, options, _loggers.CreateLogger<IndexSuggestionService>()));
+                new IndexSuggestionService(Factory, access, options, _loggers.CreateLogger<IndexSuggestionService>()));
             var exportData = new DataExportService(Factory, safety, new ReadOnlyGuard(),
                 new AnonymizationDependencies(new Anonymizer(options, new TokenVault())),
                 options, _loggers.CreateLogger<DataExportService>());
-            var environment = new EnvironmentService(Factory, security, access, options, _loggers.CreateLogger<EnvironmentService>());
-            var explainStatementGuard = new ExplainQueryStatementGuard(security, new ReadOnlyGuard());
+            var environment = new EnvironmentService(Factory, access, options, _loggers.CreateLogger<EnvironmentService>());
+            var explainStatementGuard = new ExplainQueryStatementGuard(new ReadOnlyGuard());
             var showplanExec = new ShowplanExecutionService(Factory, options, _loggers.CreateLogger<ShowplanExecutionService>());
             var showplanParser = new ShowplanXmlParser(options);
-            var explain = new ExplainQueryService(showplanExec, showplanParser, explainStatementGuard, security, access, options, _loggers.CreateLogger<ExplainQueryService>());
+            var explain = new ExplainQueryService(showplanExec, showplanParser, explainStatementGuard, access, options, _loggers.CreateLogger<ExplainQueryService>());
             _dispatcher = new ToolDispatcher(Schema, environment, query, Script,
                 new QueryValidationService(Factory, safety, options, _loggers.CreateLogger<QueryValidationService>()),
                 explain,
@@ -246,9 +256,9 @@ public sealed class PrimaryConnectionFailureTests
 
     private sealed class FailingOpenFactory(Exception failure) : IDatabaseConnectionFactory
     {
-        public System.Data.Common.DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target) => CreateConnection(target.DatabaseName);
+        public System.Data.Common.DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Domain.AccessLevel level, bool pooling = true) => CreateConnection(target.DatabaseName);
         [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Returned connection is owned by caller.")]
-        public SqlToAi.Domain.Result<System.Data.Common.DbConnection> CreateCatalogConnection(string? serverAlias) =>
+        public SqlToAi.Domain.Result<System.Data.Common.DbConnection> CreateCatalogConnection(string? serverAlias, SqlToAi.Domain.AccessLevel level) =>
             SqlToAi.Domain.Result<System.Data.Common.DbConnection>.Success(CreateConnection());
 
         internal int OpenCount { get; private set; }

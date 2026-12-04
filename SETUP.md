@@ -5,8 +5,8 @@ extracted into an installation directory and launched through your MCP client's
 stdio configuration. MCPB installs the same executable as a client launch entry;
 it does not install SQL Server or create SqlToAi settings. Both packages need no
 separately installed .NET runtime. Neither package is code-signed. The supplied
-`appsettings.json` is a conservative **template**: it grants no
-database access and contains no working credentials. Application/error
+`appsettings.json` is a conservative **template**: it configures no
+level login, so it grants no database access, and contains no working credentials. Application/error
 diagnostics remain enabled.
 
 Before installing the MCPB or starting either package, create the user settings
@@ -15,9 +15,9 @@ file manually as described below. Keep the package's `LICENSE` and
 
 ## Upgrading from single-server settings
 
-Named-server configuration is a breaking change. Updates preserve the user settings file, but the new version does not load the old single-server schema or migrate it; obsolete sections and environment keys make startup fail with exit code `1`. Before the first new startup, manually move the primary connection settings into `SqlToAi.Servers.<alias>`, move each `MetadataProvider` and `AnonymizationRules` configuration under its owning server, convert database grants to qualified `<alias>/<database>` names, and rename old environment keys to the `SqlToAi__Servers__<alias>__...` form. Keep any chosen query and logging options by carrying them forward manually. Startup never changes the settings file automatically.
+Named-server configuration is a breaking change. Updates preserve the user settings file, but the new version does not load the old single-server schema or migrate it; obsolete sections and environment keys make startup fail with exit code `1`. Before the first new startup, manually move the primary connection settings into `SqlToAi.Servers.<alias>`, move each `MetadataProvider` and `AnonymizationRules` configuration under its owning server, replace the database grant lists and the server credentials (`UserId`, `Password`, `IntegratedSecurity`) with one SQL login per access level under `Logins` and grant the databases in SQL Server, and rename old environment keys to the `SqlToAi__Servers__<alias>__...` form. Keep any chosen query and logging options by carrying them forward manually. Startup never changes the settings file automatically.
 
-This complete minimal example uses a fictional server name, leaves database access denied, and disables both optional providers:
+This complete minimal example uses a fictional server name, configures no level login, so every database stays denied, and disables both optional providers:
 
 ```json
 {
@@ -25,26 +25,24 @@ This complete minimal example uses a fictional server name, leaves database acce
     "Servers": {
       "primary": {
         "Server": "sql.example.invalid",
-        "IntegratedSecurity": true,
         "TrustServerCertificate": false,
         "ConnectTimeoutSeconds": 30,
-        "ExcludedDatabases": [],
         "MetadataProvider": { "Enabled": false },
         "AnonymizationRules": { "Enabled": false }
       }
     },
-    "Databases": {
-      "SchemaOnly": [],
-      "ReadOnlyAnonymized": [],
-      "ReadOnly": [],
-      "ReadWriteAnonymized": [],
-      "ReadWrite": []
+    "Logins": {
+      "SchemaOnly": {},
+      "ReadOnlyAnonymized": {},
+      "ReadOnly": {},
+      "ReadWriteAnonymized": {},
+      "ReadWrite": {}
     }
   }
 }
 ```
 
-Replace the fictional server before connecting. Omitted root settings retain their defaults: `Anonymizer.Enabled=true`, `Anonymizer.DefaultMode=ScramblePattern`, tokenization disabled, `QueryExecution.DefaultRowLimit=100`, `MaxRowLimit=1000`, `CommandTimeoutSeconds=30`, and `MaxScriptFileSizeBytes=10485760`; `SchemaBatch.MaxInputCount=10` and `MaxResponseBytes=65536`; application/error logging enabled. `Databases.CacheTtlSeconds` defaults to `300`. See the [full settings template](src/SqlToAi/appsettings.json) before carrying forward additional options.
+Replace the fictional server before connecting. Omitted root settings retain their defaults: `Anonymizer.Enabled=true`, `Anonymizer.DefaultMode=ScramblePattern`, tokenization disabled, `QueryExecution.DefaultRowLimit=100`, `MaxRowLimit=1000`, `CommandTimeoutSeconds=30`, and `MaxScriptFileSizeBytes=10485760`; `SchemaBatch.MaxInputCount=10` and `MaxResponseBytes=65536`; application/error logging enabled. `Discovery.CacheTtlSeconds` defaults to `60`, and `Servers.<alias>.ExcludedDatabases` defaults to `master`, `model`, `msdb` and `tempdb`. See the [full settings template](src/SqlToAi/appsettings.json) before carrying forward additional options.
 
 ## Create your settings manually
 
@@ -64,14 +62,19 @@ The expected location is `%LOCALAPPDATA%\SqlToAi\appsettings.json`, derived from
 Windows Local Application Data, independently of installation directory and CWD.
 Changing the `LOCALAPPDATA` environment variable is not a supported root override.
 
-Inside the `SqlToAi` object, configure `Servers.<alias>.Server` and either
-`IntegratedSecurity=true` for the process Windows identity, or `UserId`/`Password`
-for SQL authentication. Valid server aliases match `^[A-Za-z][A-Za-z0-9_-]*$`.
-Add only deliberate database grants to `Databases`: `SchemaOnly`, `ReadOnlyAnonymized`,
-`ReadOnly`, `ReadWriteAnonymized`, or `ReadWrite` using qualified target names (`<alias>/<database>`),
-such as `primary/DemoDB`. Unlisted databases are denied. Restrict SQL Server
-permissions too. The separate `demo-profile.json` contains fictional local DemoDB
-credentials under server alias `test` and `ReadWrite` access to `test/DemoDB`.
+Inside the `SqlToAi` object, configure `Servers.<alias>.Server` and the SQL logins
+of the access levels you want to offer under `Logins`: `SchemaOnly`,
+`ReadOnlyAnonymized`, `ReadOnly`, `ReadWriteAnonymized` or `ReadWrite`. Each login
+uses either `IntegratedSecurity=true` for the process Windows identity, or
+`UserId`/`Password` for SQL authentication; `Servers.<alias>.Logins` overrides the
+global entry for one server. Valid server aliases match `^[A-Za-z][A-Za-z0-9_-]*$`.
+The databases a level can reach are decided by SQL Server permissions of its login
+(a user in the database), not by lists in the settings; targets are still addressed
+as `<alias>/<database>`, such as `primary/DemoDB`. A level without a login and a
+database that no login can access are denied. See
+[SQL Server permissions](docs/security.md#sql-server-permissions). The separate
+`demo-profile.json` contains fictional local DemoDB credentials as the `ReadWrite`
+login of server alias `test`.
 Copy selected values only for that deliberate local demo; the host never loads
 this profile automatically.
 
@@ -127,11 +130,12 @@ in the environment of the process/client that launches SqlToAi, then restart:
 
 ```powershell
 $env:SqlToAi__Servers__primary__Server = 'localhost\SQLEXPRESS'
-$env:SqlToAi__Servers__primary__IntegratedSecurity = 'true'
+$env:SqlToAi__Logins__ReadOnly__IntegratedSecurity = 'true'
 ```
 
 Double underscores address nested keys; SQL authentication can use
-`SqlToAi__Servers__<alias>__UserId` and `SqlToAi__Servers__<alias>__Password`.
+`SqlToAi__Logins__<level>__UserId` and `SqlToAi__Logins__<level>__Password`, or the
+per-server form `SqlToAi__Servers__<alias>__Logins__<level>__UserId`.
 Environment-variable paths under `SqlToAi` are normalized by replacing `__`
 with `:` and compared case-insensitively. Exactly the legacy sections
 `SqlServer`, `MetadataProvider`, and `AnonymizationRules` are rejected when the

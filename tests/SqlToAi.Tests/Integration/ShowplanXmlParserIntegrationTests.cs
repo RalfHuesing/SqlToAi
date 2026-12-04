@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using SqlToAi.Database;
 using SqlToAi.Domain;
 using SqlToAi.Mcp;
+using SqlToAi.Tests.TestSupport;
 using Xunit;
 
 namespace SqlToAi.Tests.Integration;
@@ -13,6 +14,8 @@ namespace SqlToAi.Tests.Integration;
 [Collection(SqlServerCollectionFixture.Name)]
 public sealed class ShowplanXmlParserIntegrationTests
 {
+    private static readonly DatabaseTargetContext Context = new(TestTargets.ServerAlias, TestConstants.DatabaseName);
+
     private readonly SqlServerFixture _fx;
     private readonly string _target;
 
@@ -29,7 +32,8 @@ public sealed class ShowplanXmlParserIntegrationTests
         var query = $"DECLARE @name nvarchar(50) = '{secretLiteral}'; SELECT ProjectName, Mandant FROM dbo.FakeProjects WHERE ProjectName = @name";
 
         var execResult = await _fx.ShowplanExecutionService.ExecuteShowplanAsync(
-            _target,
+            Context,
+            AccessLevel.ReadWrite,
             query,
             null,
             TestContext.Current.CancellationToken);
@@ -74,7 +78,8 @@ public sealed class ShowplanXmlParserIntegrationTests
             """;
 
         var execResult = await _fx.ShowplanExecutionService.ExecuteShowplanAsync(
-            _target,
+            Context,
+            AccessLevel.ReadWrite,
             query,
             null,
             TestContext.Current.CancellationToken);

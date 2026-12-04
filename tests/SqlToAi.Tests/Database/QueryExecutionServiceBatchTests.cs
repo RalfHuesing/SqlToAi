@@ -39,7 +39,8 @@ public sealed class QueryExecutionServiceBatchTests
             2,
             false,
             new Dictionary<string, object?> { ["Id"] = 7 },
-            new DatabaseTargetContext(TestTargets.ServerAlias, TestConstants.DatabaseName));
+            new DatabaseTargetContext(TestTargets.ServerAlias, TestConstants.DatabaseName),
+            AccessLevel.ReadOnly);
 
         var first = await executor.ExecuteBatchAsync(args, TestContext.Current.CancellationToken);
         var second = await executor.ExecuteBatchAsync(args with { Query = "SELECT @Id + 1" }, TestContext.Current.CancellationToken);
@@ -81,7 +82,8 @@ public sealed class QueryExecutionServiceBatchTests
             2,
             false,
             new Dictionary<string, object?> { ["Id"] = 7 },
-            new DatabaseTargetContext(TestTargets.ServerAlias, TestConstants.DatabaseName));
+            new DatabaseTargetContext(TestTargets.ServerAlias, TestConstants.DatabaseName),
+            AccessLevel.ReadOnly);
 
         var result = await executor.ExecuteBatchAsync(args, TestContext.Current.CancellationToken);
 

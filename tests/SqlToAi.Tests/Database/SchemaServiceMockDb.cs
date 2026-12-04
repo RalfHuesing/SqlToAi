@@ -7,9 +7,16 @@ namespace SqlToAi.Tests.Database;
 
 internal sealed class DummyConnectionFactory : IDatabaseConnectionFactory
 {
-    public DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target) => CreateConnection(target.DatabaseName);
+    public List<SqlToAi.Domain.AccessLevel> RequestedLevels { get; } = [];
+
+    public DbConnection CreateTargetConnection(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Domain.AccessLevel level, bool pooling = true)
+    {
+        RequestedLevels.Add(level);
+        return CreateConnection(target.DatabaseName);
+    }
+
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Returned connection is owned by caller.")]
-    public SqlToAi.Domain.Result<System.Data.Common.DbConnection> CreateCatalogConnection(string? serverAlias) =>
+    public SqlToAi.Domain.Result<System.Data.Common.DbConnection> CreateCatalogConnection(string? serverAlias, SqlToAi.Domain.AccessLevel level) =>
         SqlToAi.Domain.Result<System.Data.Common.DbConnection>.Success(CreateConnection());
 
     public int ConnectionCreatedCount { get; private set; }
@@ -100,10 +107,7 @@ internal sealed class DummyConnectionFactory : IDatabaseConnectionFactory
 /// <summary>Stub policy resolver for schema tests that don't exercise anonymization annotation.</summary>
 internal sealed class AlwaysAllowPolicyResolver : IAnonymizationPolicyResolver
 {
-    public Task<bool> WillAnonymizeAsync(string databaseName, string tableName, string columnName, CancellationToken cancellationToken = default)
-        => Task.FromResult(false);
-
-    public Task<bool> WillAnonymizeAsync(SqlToAi.Domain.DatabaseTargetContext target, string tableName, string columnName, CancellationToken cancellationToken = default)
+    public Task<bool> WillAnonymizeAsync(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Domain.AccessLevel accessLevel, string tableName, string columnName, CancellationToken cancellationToken = default)
         => Task.FromResult(false);
 
     public bool IsTokenizationActive => false;
@@ -112,10 +116,7 @@ internal sealed class AlwaysAllowPolicyResolver : IAnonymizationPolicyResolver
 /// <summary>Reports a single named column as anonymized, so tests can verify the schema markdown annotation.</summary>
 internal sealed class SelectiveAnonymizePolicyResolver(string anonymizedColumnName) : IAnonymizationPolicyResolver
 {
-    public Task<bool> WillAnonymizeAsync(string databaseName, string tableName, string columnName, CancellationToken cancellationToken = default)
-        => Task.FromResult(string.Equals(columnName, anonymizedColumnName, StringComparison.OrdinalIgnoreCase));
-
-    public Task<bool> WillAnonymizeAsync(SqlToAi.Domain.DatabaseTargetContext target, string tableName, string columnName, CancellationToken cancellationToken = default)
+    public Task<bool> WillAnonymizeAsync(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Domain.AccessLevel accessLevel, string tableName, string columnName, CancellationToken cancellationToken = default)
         => Task.FromResult(string.Equals(columnName, anonymizedColumnName, StringComparison.OrdinalIgnoreCase));
 
     public bool IsTokenizationActive => false;
@@ -124,10 +125,7 @@ internal sealed class SelectiveAnonymizePolicyResolver(string anonymizedColumnNa
 /// <summary>Reports a single named column as anonymized, with tokenization globally active, so tests can verify the "Yes (searchable)" annotation.</summary>
 internal sealed class SearchableAnonymizePolicyResolver(string searchableColumnName) : IAnonymizationPolicyResolver
 {
-    public Task<bool> WillAnonymizeAsync(string databaseName, string tableName, string columnName, CancellationToken cancellationToken = default)
-        => Task.FromResult(string.Equals(columnName, searchableColumnName, StringComparison.OrdinalIgnoreCase));
-
-    public Task<bool> WillAnonymizeAsync(SqlToAi.Domain.DatabaseTargetContext target, string tableName, string columnName, CancellationToken cancellationToken = default)
+    public Task<bool> WillAnonymizeAsync(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Domain.AccessLevel accessLevel, string tableName, string columnName, CancellationToken cancellationToken = default)
         => Task.FromResult(string.Equals(columnName, searchableColumnName, StringComparison.OrdinalIgnoreCase));
 
     public bool IsTokenizationActive => true;

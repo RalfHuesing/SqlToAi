@@ -28,15 +28,17 @@ public sealed class EnvironmentServiceTests
     private sealed class TrackingConnectionFactory : IDatabaseConnectionFactory
     {
         public List<DatabaseTargetContext> OpenedTargets { get; } = [];
+        public List<AccessLevel> RequestedLevels { get; } = [];
         public List<string> ExecutedSql { get; } = [];
         public int ConnectionCount { get; private set; }
         public Func<FakeDbCommand, FakeDbDataReader>? ReaderHandler { get; set; }
         public Func<DatabaseTargetContext, DbConnection>? ConnectionFactoryOverride { get; set; }
 
-        public DbConnection CreateTargetConnection(DatabaseTargetContext target)
+        public DbConnection CreateTargetConnection(DatabaseTargetContext target, AccessLevel level, bool pooling = true)
         {
             ConnectionCount++;
             OpenedTargets.Add(target);
+            RequestedLevels.Add(level);
 
             if (ConnectionFactoryOverride is not null)
             {
@@ -54,7 +56,7 @@ public sealed class EnvironmentServiceTests
                 })));
         }
 
-        public Result<DbConnection> CreateCatalogConnection(string? serverAlias) => throw new NotSupportedException();
+        public Result<DbConnection> CreateCatalogConnection(string? serverAlias, AccessLevel level) => throw new NotSupportedException();
         public DbConnection CreateConnection(string? databaseName = null) => throw new NotSupportedException();
     }
 
@@ -68,9 +70,7 @@ public sealed class EnvironmentServiceTests
 
         var bound = Options.Create(options);
         var factory = new TrackingConnectionFactory();
-        var guard = new SecurityGuard(bound);
-        var accessProvider = new AccessLevelProvider(factory, bound, NullLogger<AccessLevelProvider>.Instance);
-        var service = new EnvironmentService(factory, guard, accessProvider, bound, NullLogger<EnvironmentService>.Instance);
+        var service = new EnvironmentService(factory, TestAccess.Provider(options), bound, NullLogger<EnvironmentService>.Instance);
         return (service, factory);
     }
 
@@ -96,7 +96,7 @@ public sealed class EnvironmentServiceTests
     }
 
     [Fact]
-    public async Task GetEnvironmentAsync_RejectsTargetBlockedByStaticWhitelistBeforeConnecting()
+    public async Task GetEnvironmentAsync_RejectsTargetNoLoginReachesBeforeConnecting()
     {
         var (service, factory) = CreateService();
 
@@ -111,7 +111,8 @@ public sealed class EnvironmentServiceTests
     [Fact]
     public async Task GetEnvironmentAsync_RejectsTargetExcludedBeforeConnecting()
     {
-        var (service, factory) = CreateService();
+        // The login reaches ExcludedDb, but the server's exclusion list removes it from every level.
+        var (service, factory) = CreateService(opts => opts.Databases.SchemaOnly.Add("srv1/ExcludedDb"));
 
         var result = await service.GetEnvironmentAsync("srv1/ExcludedDb", TestContext.Current.CancellationToken);
 
@@ -125,25 +126,42 @@ public sealed class EnvironmentServiceTests
     public async Task GetEnvironmentAsync_RejectsAccessLevelNoneBeforeConnecting()
     {
         var options = new SqlToAiOptions().WithNamedServers("srv1");
-        options.Databases.SchemaOnly = ["srv1/SharedDb"];
         var bound = Options.Create(options);
         var factory = new TrackingConnectionFactory();
-        var guard = new SecurityGuard(bound);
-        var customAccessProvider = new DelegatingAccessLevelProvider(_ => AccessLevel.None);
-        var service = new EnvironmentService(factory, guard, customAccessProvider, bound, NullLogger<EnvironmentService>.Instance);
+        var service = new EnvironmentService(factory, new FakeAccessLevelProvider(AccessLevel.None), bound, NullLogger<EnvironmentService>.Instance);
 
         var result = await service.GetEnvironmentAsync("srv1/SharedDb", TestContext.Current.CancellationToken);
 
         Assert.True(result.IsFailure);
         Assert.Equal(SqlToAiError.SafetyCheckFailedCode, result.Error.Code);
-        Assert.Contains("access was denied (AccessLevel: None)", result.Error.Message);
+        Assert.Contains("(AccessLevel: None)", result.Error.Message);
         Assert.Equal(0, factory.ConnectionCount);
     }
 
-    private sealed class DelegatingAccessLevelProvider(Func<DatabaseTargetContext, AccessLevel> getLevel) : IAccessLevelProvider
+    [Fact]
+    public async Task GetEnvironmentAsync_PassesTheResolvedLevelToTheConnectionFactory()
     {
-        public Task<AccessLevel> GetTargetAccessLevelAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default)
-            => Task.FromResult(getLevel(target));
+        var (service, factory) = CreateService(opts => opts.Databases.ReadOnlyAnonymized.Add("srv1/AnonDb"));
+
+        var result = await service.GetEnvironmentAsync("srv1/AnonDb", TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal([AccessLevel.ReadOnlyAnonymized], factory.RequestedLevels);
+    }
+
+    [Fact]
+    public async Task GetEnvironmentAsync_FailingLevelLookup_ReturnsTheErrorWithoutConnecting()
+    {
+        var options = new SqlToAiOptions().WithNamedServers("srv1");
+        var factory = new TrackingConnectionFactory();
+        var error = SqlToAiError.InfrastructureError("No login could verify access.");
+        var service = new EnvironmentService(factory, new FailingAccessLevelProvider(error), Options.Create(options), NullLogger<EnvironmentService>.Instance);
+
+        var result = await service.GetEnvironmentAsync("srv1/SharedDb", TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(error.Code, result.Error.Code);
+        Assert.Equal(0, factory.ConnectionCount);
     }
 
     [Fact]

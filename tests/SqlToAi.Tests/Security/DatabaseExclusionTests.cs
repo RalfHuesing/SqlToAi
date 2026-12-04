@@ -1,34 +1,38 @@
-using Microsoft.Extensions.Options;
 using SqlToAi.Configuration;
 using SqlToAi.Domain;
 using SqlToAi.Security;
+using SqlToAi.Tests.TestSupport;
 using Xunit;
 
 namespace SqlToAi.Tests.Security;
 
-public sealed class SecurityGuardTests
+public sealed class DatabaseExclusionTests
 {
-    [Fact]
-    public void IsTargetAllowed_ShouldReturnTrue_WhenTargetIsInConfiguredLevelList()
+    private static async Task<bool> IsAllowedAsync(SqlToAiOptions options, string alias, string database)
     {
-        // Arrange
+        var result = await TestAccess.Provider(options).GetTargetAccessLevelAsync(
+            new DatabaseTargetContext(alias, database), TestContext.Current.CancellationToken);
+        Assert.True(result.IsSuccess);
+        return result.Value != AccessLevel.None;
+    }
+
+    [Fact]
+    public async Task Access_ShouldFollowTheDiscoveredLevels()
+    {
         var options = new SqlToAiOptions();
         options.Servers["primary"] = new NamedServerOptions { Server = "localhost" };
         options.Databases.ReadWrite = ["primary/DemoDB"];
         options.Databases.ReadOnly = ["primary/ReportingDB"];
-        var guard = new SecurityGuard(Options.Create(options));
 
-        // Act & Assert
-        Assert.True(guard.IsTargetAllowed(new DatabaseTargetContext("primary", "DemoDB")));
-        Assert.True(guard.IsTargetAllowed(new DatabaseTargetContext("primary", "ReportingDB")));
-        Assert.False(guard.IsTargetAllowed(new DatabaseTargetContext("primary", "UnknownDB")));
-        Assert.False(guard.IsTargetAllowed(new DatabaseTargetContext("other", "DemoDB")));
+        Assert.True(await IsAllowedAsync(options, "primary", "DemoDB"));
+        Assert.True(await IsAllowedAsync(options, "primary", "ReportingDB"));
+        Assert.False(await IsAllowedAsync(options, "primary", "UnknownDB"));
+        Assert.False(await IsAllowedAsync(options, "other", "DemoDB"));
     }
 
     [Fact]
-    public void IsTargetAllowed_ShouldReturnFalse_WhenTargetIsGloballyExcluded()
+    public async Task Access_ShouldBeDenied_WhenTheTargetIsExcluded()
     {
-        // Arrange
         var options = new SqlToAiOptions();
         options.Servers["primary"] = new NamedServerOptions
         {
@@ -36,15 +40,13 @@ public sealed class SecurityGuardTests
             ExcludedDatabases = ["HR_Payroll", "master*"]
         };
         options.Databases.ReadWrite = ["primary/DemoDB", "primary/HR_Payroll"];
-        var guard = new SecurityGuard(Options.Create(options));
 
-        // Act & Assert
-        Assert.True(guard.IsTargetAllowed(new DatabaseTargetContext("primary", "DemoDB")));
-        Assert.False(guard.IsTargetAllowed(new DatabaseTargetContext("primary", "HR_Payroll")));
+        Assert.True(await IsAllowedAsync(options, "primary", "DemoDB"));
+        Assert.False(await IsAllowedAsync(options, "primary", "HR_Payroll"));
     }
 
     [Fact]
-    public void IsTargetAllowed_ShouldKeepReadWriteAnonymizedGrantDeniedWhenServerExcluded()
+    public async Task Access_ShouldKeepReadWriteAnonymizedDenied_WhenTheServerExcludesTheTarget()
     {
         var options = new SqlToAiOptions();
         options.Servers["primary"] = new NamedServerOptions
@@ -53,11 +55,24 @@ public sealed class SecurityGuardTests
             ExcludedDatabases = ["Private*"]
         };
         options.Databases.ReadWriteAnonymized = ["primary/PrivateReporting", "primary/PublicReporting"];
-        var guard = new SecurityGuard(Options.Create(options));
 
-        Assert.False(guard.IsTargetAllowed(new DatabaseTargetContext("primary", "PrivateReporting")));
-        Assert.True(guard.IsTargetAllowed(new DatabaseTargetContext("primary", "PublicReporting")));
-        Assert.False(guard.IsTargetAllowed(new DatabaseTargetContext("primary", "Unlisted")));
+        Assert.False(await IsAllowedAsync(options, "primary", "PrivateReporting"));
+        Assert.True(await IsAllowedAsync(options, "primary", "PublicReporting"));
+        Assert.False(await IsAllowedAsync(options, "primary", "Unlisted"));
+    }
+
+    [Theory]
+    [InlineData("master")]
+    [InlineData("model")]
+    [InlineData("MSDB")]
+    [InlineData("tempdb")]
+    public async Task Access_ShouldDenySystemDatabases_ByDefault(string database)
+    {
+        var options = new SqlToAiOptions();
+        options.Servers["primary"] = new NamedServerOptions { Server = "localhost" };
+        options.Databases.ReadWrite = [$"primary/{database}"];
+
+        Assert.False(await IsAllowedAsync(options, "primary", database));
     }
 
     [Theory]

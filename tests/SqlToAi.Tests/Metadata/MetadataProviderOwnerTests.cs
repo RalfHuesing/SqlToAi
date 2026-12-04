@@ -19,20 +19,22 @@ public sealed class MetadataProviderOwnerTests
     private sealed class TargetConnectionFactory : IDatabaseConnectionFactory
     {
         public List<string> TargetDatabases { get; } = [];
+        public List<AccessLevel> RequestedLevels { get; } = [];
         public int TargetConnectionCount { get; private set; }
         public string TableDescription { get; set; } = "owner table description";
         public Dictionary<string, string> ColumnDescriptions { get; set; } = new() { ["Email"] = "owner column description" };
         public Exception? OpenFailure { get; set; }
 
-        public DbConnection CreateTargetConnection(DatabaseTargetContext target)
+        public DbConnection CreateTargetConnection(DatabaseTargetContext target, AccessLevel level, bool pooling = true)
         {
             TargetDatabases.Add(target.DatabaseName);
+            RequestedLevels.Add(level);
             TargetConnectionCount++;
             if (OpenFailure is not null) throw OpenFailure;
             return MockMetadataConnection.Create(TableDescription, ColumnDescriptions);
         }
 
-        public Result<DbConnection> CreateCatalogConnection(string? serverAlias) => throw new NotSupportedException();
+        public Result<DbConnection> CreateCatalogConnection(string? serverAlias, AccessLevel level) => throw new NotSupportedException();
 
         public DbConnection CreateConnection(string? databaseName = null) => throw new NotSupportedException();
     }
@@ -43,10 +45,10 @@ public sealed class MetadataProviderOwnerTests
         var server = new NamedServerOptions
         {
             Server = "test-primary-host",
-            IntegratedSecurity = true,
             TrustServerCertificate = false,
             ConnectTimeoutSeconds = 30
         };
+        server.Logins.ReadWrite.IntegratedSecurity = true;
         server.MetadataProvider = new MetadataProviderOptions { Enabled = metadataEnabled };
         options.Servers["test"] = server;
         return options;
@@ -79,7 +81,8 @@ public sealed class MetadataProviderOwnerTests
     public async Task GetTableDescriptionAsync_UnknownOwner_KeepsNativeDescriptionsWithoutConnection()
     {
         var options = BuildOptions();
-        var extra = new NamedServerOptions { Server = "other-host", IntegratedSecurity = true };
+        var extra = new NamedServerOptions { Server = "other-host" };
+        extra.Logins.ReadWrite.IntegratedSecurity = true;
         options.Servers["other"] = extra; // resolvable alias only for building the context
         DatabaseTargetContext target = ResolveTarget(options, "other/AppDb");
         options.Servers.Remove("other"); // the provider must not find the owner anymore
@@ -101,6 +104,22 @@ public sealed class MetadataProviderOwnerTests
 
         Assert.Equal("owner table description", description);
         Assert.Equal(["AppDb"], factory.TargetDatabases);
+    }
+
+    [Theory]
+    [InlineData(AccessLevel.ReadWrite)]
+    [InlineData(AccessLevel.ReadOnlyAnonymized)]
+    [InlineData(AccessLevel.SchemaOnly)]
+    public async Task Descriptions_ConnectWithTheLevelOfTheCallingOperation(AccessLevel level)
+    {
+        var options = BuildOptions();
+        var (provider, factory) = BuildProvider(options);
+        DatabaseTargetContext target = ResolveTarget(options, "test/AppDb");
+
+        await provider.GetTableDescriptionAsync(target, Identity, TestContext.Current.CancellationToken, level);
+        await provider.GetColumnDescriptionsAsync(target, Identity, TestContext.Current.CancellationToken, level);
+
+        Assert.Equal([level, level], factory.RequestedLevels);
     }
 
     [Fact]

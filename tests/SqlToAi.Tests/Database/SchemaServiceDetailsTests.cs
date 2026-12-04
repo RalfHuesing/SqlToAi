@@ -18,13 +18,13 @@ public sealed class SchemaServiceDetailsTests
         options ??= new SqlToAiOptions().WithNamedServers(TestTargets.ServerAlias);
         options.WithNamedServers(TestTargets.ServerAlias);
         factory ??= new DummyConnectionFactory();
-        var securityGuard = new SecurityGuard(Options.Create(options));
-        var accessLevelProvider = new AccessLevelProvider(factory, Options.Create(options), NullLogger<AccessLevelProvider>.Instance);
+        var catalog = TestAccess.Catalog(options);
+        var accessLevelProvider = new AccessLevelProvider(catalog);
         var metadataProvider = new MetadataProvider(factory, Options.Create(options), NullLogger<MetadataProvider>.Instance);
         var policyResolver = new AlwaysAllowPolicyResolver();
 
         return new SchemaService(
-            factory, securityGuard, accessLevelProvider, metadataProvider,
+            factory, accessLevelProvider, catalog, metadataProvider,
             policyResolver, Options.Create(options), NullLogger<SchemaService>.Instance);
     }
 

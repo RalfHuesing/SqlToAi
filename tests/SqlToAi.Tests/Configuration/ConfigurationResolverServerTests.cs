@@ -28,10 +28,12 @@ public sealed class ConfigurationResolverServerTests
             var options = new SqlToAiOptions();
             var server = new NamedServerOptions
             {
-                Server = "host-%SQLAI_TEST_SERVER_HOST%",
-                UserId = "%SQLAI_TEST_USER%",
-                Password = "%SQLAI_TEST_USER%-secret"
+                Server = "host-%SQLAI_TEST_SERVER_HOST%"
             };
+            server.Logins.ReadWrite.UserId = "%SQLAI_TEST_USER%";
+            server.Logins.ReadWrite.Password = "%SQLAI_TEST_USER%-secret";
+            options.Logins.ReadOnly.UserId = "global-%SQLAI_TEST_USER%";
+            options.Logins.ReadOnly.Password = "global-%SQLAI_TEST_USER%-secret";
             server.MetadataProvider.Server = "%SQLAI_TEST_SERVER_HOST%";
             server.MetadataProvider.Database = "%SQLAI_TEST_USER%-db";
             server.AnonymizationRules.Server = "%SQLAI_TEST_SERVER_HOST%";
@@ -41,8 +43,10 @@ public sealed class ConfigurationResolverServerTests
             ConfigurationResolver.Resolve(options, Path.GetTempPath());
 
             Assert.Equal("host-srv-host", server.Server);
-            Assert.Equal("svc-account", server.UserId);
-            Assert.Equal("svc-account-secret", server.Password);
+            Assert.Equal("svc-account", server.Logins.ReadWrite.UserId);
+            Assert.Equal("svc-account-secret", server.Logins.ReadWrite.Password);
+            Assert.Equal("global-svc-account", options.Logins.ReadOnly.UserId);
+            Assert.Equal("global-svc-account-secret", options.Logins.ReadOnly.Password);
             Assert.Equal("srv-host", server.MetadataProvider.Server);
             Assert.Equal("svc-account-db", server.MetadataProvider.Database);
             Assert.Equal("srv-host", server.AnonymizationRules.Server);
