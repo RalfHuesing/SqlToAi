@@ -82,7 +82,7 @@ public static class SqlMcpToolRegistrations
         tools.Add(McpServerTool.Create(
             ([Description("Partial object name to search for.")] string search_term,
              [Description(McpConstants.DatabaseTargetDescription)] JsonElement? database = null,
-             [Description("Maximum number of results to return. Optional.")] int? max_results = null,
+             [Description("Maximum number of results to return; must be greater than zero. Default 100. Optional.")] int? max_results = null,
              [Description("Optional filter on SQL Server type_desc.")] string? object_type = null,
              CancellationToken ct = default) =>
             {

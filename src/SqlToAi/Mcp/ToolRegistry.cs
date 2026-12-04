@@ -145,7 +145,7 @@ public sealed class ToolRegistry
             Properties = new Dictionary<string, ToolParameterDefinition>
             {
                 [McpConstants.ArgSearchTerm] = StringParam("Partial object name to search for."),
-                [McpConstants.ArgMaxResults] = new() { Type = "integer", Description = "Maximum number of results to return. Optional." },
+                [McpConstants.ArgMaxResults] = new() { Type = "integer", Description = "Maximum number of results to return; must be greater than zero. Default 100. Optional." },
                 [McpConstants.ArgObjectType] = StringParam(
                     "Optional filter on SQL Server type_desc. Common values: 'USER_TABLE', 'VIEW', " +
                     "'SQL_STORED_PROCEDURE', 'SQL_TRIGGER', 'SQL_SCALAR_FUNCTION'. Supports LIKE wildcards (e.g. 'SQL_%')."),
@@ -328,14 +328,17 @@ public sealed class ToolRegistry
         Name = McpConstants.ToolMeasurePerformance,
         Description = "Measures SQL query performance via SET STATISTICS IO/TIME on the actual execution (not an " +
             "estimated plan): returns JSON with metrics (cpu_time_ms, elapsed_time_ms, logical_reads, " +
-            "physical_reads, read_ahead_reads), runs_evaluated, warmup_runs, warnings[] " +
+            "physical_reads, read_ahead_reads, client_elapsed_ms), runs_evaluated, warmup_runs, warnings[] " +
             "(type/severity/message/impact from the actual execution plan XML; MissingIndex warnings " +
             "additionally include missing_index_statement with a ready-to-execute CREATE NONCLUSTERED " +
             "INDEX DDL string when key columns are present, null otherwise), has_showplan_permission, " +
             "showplan_note. Use warmup_runs to pre-warm the plan cache (default 1, not measured); " +
             "execution_runs (default 1) controls how many measured runs are averaged into cpu_time_ms/ " +
             "elapsed_time_ms/logical_reads — when execution_runs > 1, metrics additionally include " +
-            "min_elapsed_ms/max_elapsed_ms/min_cpu_ms/max_cpu_ms (null when execution_runs = 1). Set " +
+            "min_elapsed_ms/max_elapsed_ms/min_cpu_ms/max_cpu_ms (null when execution_runs = 1). " +
+            "client_elapsed_ms is the average client-side wall-clock time per run in fractional milliseconds " +
+            "(includes network and result transfer; not server CPU) and distinguishes fast queries for which " +
+            "SQL Server reports 0 ms. Set " +
             "include_plan_analysis to false to skip execution plan XML analysis. Degrades gracefully " +
             "(has_showplan_permission=false, showplan_note explains why) if SHOWPLAN permission is missing — " +
             "metrics are still returned.",

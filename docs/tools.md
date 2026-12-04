@@ -22,16 +22,18 @@ error through the dispatcher.
 | `sql_search_databases` | `server`, `search_term` | None | The same databases, filtered by a substring, with the same note |
 | `sql_get_environment` | `database` | None | Server version, edition, engine edition, compatibility level, collation, state, and read-only status in a compact JSON result |
 | `sql_validate_query` | `query`, `database` | `parameters` | Validation message; SQL Server `NOEXEC` compilation without executing the query |
-| `sql_search_objects` | `search_term`, `database` | `max_results`, `object_type` | Object matches; `object_type` matches SQL Server `type_desc`, supporting LIKE patterns such as `SQL_%` |
+| `sql_search_objects` | `search_term`, `database` | `max_results`, `object_type` | Object matches; `object_type` matches SQL Server `type_desc`, supporting LIKE patterns such as `SQL_%`. `max_results` defaults to 100 and must be greater than zero (`SQL-AI-0001` otherwise); when the result count reaches it, a trailing note says more matches may exist |
 | `sql_get_schema` | `database` | `object_name`, `object_names` | Scalar primary-schema Markdown, or an ordered JSON batch envelope |
 | `sql_export_schema` | `database`, `scope`, `output_path` | `object_name`, `object_names` | Persistent server filesystem dump; compact JSON outcome |
 | `sql_get_schema_foreign_keys` | `object_name`, `database` | None | Inbound/outbound foreign keys |
 | `sql_get_schema_indexes` | `object_name`, `database` | None | Indexes, key and included columns |
-| `sql_get_schema_constraints` | `object_name`, `database` | None | Default/check constraint definitions |
+| `sql_get_schema_constraints` | `object_name`, `database` | None | Default/check constraint definitions; a definition SQL Server hides shows `n/a (no VIEW DEFINITION)` when the login lacks that permission on the table, otherwise `n/a (definition unavailable)` |
 | `sql_get_trigger_definition` | `object_name`, `trigger_name`, `database` | None | Trigger DDL; `object_name` identifies its parent table/view |
-| `sql_get_object_references` | `object_name`, `database` | None | Referencing entities for a table/view through `sys.dm_sql_referencing_entities` |
+| `sql_get_object_references` | `object_name`, `database` | None | Referencing entities for a table/view through `sys.dm_sql_referencing_entities`. SQL Server lists only entities the login can see; when it lacks database-level `VIEW DEFINITION`, the result says references may be incomplete (also for an empty result) |
 | `sql_get_routine_parameters` | `object_name`, `database` | None | Procedure/function parameter names, types and directions |
 | `sql_refresh` | None | `server` | Compact JSON with the cleared cache entry count; see [cache refresh](#cache-refresh) |
+
+When a view, routine or trigger definition is unavailable, the note states the cause: the login lacks `VIEW DEFINITION` on the object, or the object is encrypted. If the cause cannot be determined, the note names both.
 
 ### Database lists and notes
 
@@ -243,6 +245,8 @@ The tool returns a compact JSON metadata response:
 }
 ```
 
+`elapsed_ms` is the client-side time of the export. `cpu_ms` and `logical_reads` come from `STATISTICS IO/TIME` messages of the export query, as for `sql_execute_query`; `cpu_ms` can be 0 for fast queries.
+
 ### Estimated query plan
 
 `sql_explain_query` inspects how SQL Server's optimizer plans to execute a read-only `SELECT` query without executing it or returning table rows, returning a compact operator hierarchy, estimated rows, subtree costs, and allowlisted compiler warnings rather than an XML dump or a tuning verdict.
@@ -339,7 +343,7 @@ On `ReadOnlyAnonymized` and `ReadWriteAnonymized`, difference samples are masked
 
 Runs unmeasured warmups followed by measured executions. `STATISTICS IO/TIME` provides CPU/elapsed time and logical, physical and read-ahead reads; English and German SQL Server messages are parsed, and LOB read counters are excluded. Optional XML plan analysis reports missing indexes, table scans and implicit conversions. Without `SHOWPLAN`, it can return metrics and a permission note.
 
-The JSON result contains `database`, `runs_evaluated`, `warmup_runs`, `metrics`, `warnings`, `has_showplan_permission` and `showplan_note`. Metrics are averages; `min_elapsed_ms`, `max_elapsed_ms`, `min_cpu_ms` and `max_cpu_ms` are populated only for multiple measured runs. Warnings carry type/severity/message/impact; missing-index warnings can include `missing_index_statement` with generated DDL, or null if no key columns support a statement. Review suggestions against existing indexes and workload before executing DDL.
+The JSON result contains `database`, `runs_evaluated`, `warmup_runs`, `metrics`, `warnings`, `has_showplan_permission` and `showplan_note`. Metrics are averages; `min_elapsed_ms`, `max_elapsed_ms`, `min_cpu_ms` and `max_cpu_ms` are populated only for multiple measured runs. SQL Server reports whole milliseconds, so fast queries show 0 for `cpu_time_ms` and `elapsed_time_ms`. `client_elapsed_ms` is the average client-side wall-clock time per measured run in fractional milliseconds (three decimals); it includes network and result transfer and is not server CPU, but distinguishes fast queries from each other. Warnings carry type/severity/message/impact; missing-index warnings can include `missing_index_statement` with generated DDL, or null if no key columns support a statement. Review suggestions against existing indexes and workload before executing DDL.
 
 ### Benchmark
 
