@@ -122,6 +122,8 @@ public sealed class ComposedTargetIsolationTests
 
         var alphaEgress = await execution.ExecuteQueryAsync("alpha/InventoryDb", "SELECT ExemptValue, Secret FROM T", null, Token);
         string token = ExtractColumnValue(alphaEgress.Value.Data, "Secret");
+        Assert.Contains(token, alphaEgress.Value.Data, StringComparison.Ordinal);
+        Assert.DoesNotContain("\\u00A7", alphaEgress.Value.Data, StringComparison.OrdinalIgnoreCase);
 
         await execution.ExecuteQueryAsync("alpha/InventoryDb", $"SELECT * FROM T WHERE Secret = '{token}'", null, Token);
         Assert.Contains("alpha-secret", factory.LastConnection?.LastCommand?.CommandText, StringComparison.Ordinal);

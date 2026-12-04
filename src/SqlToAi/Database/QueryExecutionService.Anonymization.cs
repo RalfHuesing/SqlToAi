@@ -130,7 +130,7 @@ public sealed partial class QueryExecutionService
             rowDict[column.Name] = raw;
         }
 
-        sb.AppendLine(JsonSerializer.Serialize(rowDict, typeof(Dictionary<string, object?>), McpJsonContext.Default));
+        sb.AppendLine(JsonSerializer.Serialize(rowDict, typeof(Dictionary<string, object?>), McpJsonContext.Verbatim));
     }
 
     internal static object? AnonymizeCell(

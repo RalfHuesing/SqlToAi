@@ -49,4 +49,14 @@ namespace SqlToAi.Mcp;
 [JsonSerializable(typeof(Guid))]
 [JsonSerializable(typeof(byte[]))]
 [JsonSerializable(typeof(byte))]
-internal sealed partial class McpJsonContext : JsonSerializerContext;
+internal sealed partial class McpJsonContext : JsonSerializerContext
+{
+    // Tool text is read by an agent that must copy values such as anonymization tokens verbatim,
+    // so non-ASCII characters are written as-is instead of \uXXXX escapes.
+    internal static McpJsonContext Verbatim { get; } = new(new JsonSerializerOptions
+    {
+        PropertyNameCaseInsensitive = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    });
+}

@@ -74,7 +74,7 @@ internal sealed class ToolDispatcher : IToolDispatcher
         {
             [McpConstants.ToolListServers] = (paramsObj, ct) =>
                 CallAsync(() => Task.FromResult(_schemaService.ListServers()),
-                    list => JsonSerializer.Serialize(list, typeof(IReadOnlyList<string>), McpJsonContext.Default)),
+                    list => JsonSerializer.Serialize(list, typeof(IReadOnlyList<string>), McpJsonContext.Verbatim)),
 
             [McpConstants.ToolListDatabases] = (paramsObj, ct) =>
                 CallListingAsync(() => _schemaService.ListDatabasesAsync(
@@ -87,7 +87,7 @@ internal sealed class ToolDispatcher : IToolDispatcher
 
             [McpConstants.ToolGetEnvironment] = (paramsObj, ct) =>
                 CallAsync(() => _environmentService.GetEnvironmentAsync(GetDb(paramsObj), ct),
-                    res => JsonSerializer.Serialize(res, McpJsonContext.Default.DatabaseEnvironmentResult)),
+                    res => JsonSerializer.Serialize(res, McpJsonContext.Verbatim.DatabaseEnvironmentResult)),
 
             [McpConstants.ToolValidateQuery] = (paramsObj, ct) =>
                 CallAsync(() => _queryValidationService.ValidateQueryAsync(
@@ -96,7 +96,7 @@ internal sealed class ToolDispatcher : IToolDispatcher
             [McpConstants.ToolExplainQuery] = (paramsObj, ct) =>
                 CallAsync(() => _explainQueryService.ExplainQueryAsync(
                     GetDb(paramsObj), Require(paramsObj, McpConstants.ArgQuery), GetObject(paramsObj, McpConstants.ArgParameters), ct),
-                    res => JsonSerializer.Serialize(res, McpJsonContext.Default.ExplainQueryResult)),
+                    res => JsonSerializer.Serialize(res, McpJsonContext.Verbatim.ExplainQueryResult)),
 
             [McpConstants.ToolSearchObjects] = (paramsObj, ct) =>
                 CallAsync(() => _schemaService.SearchObjectsAsync(
@@ -203,7 +203,7 @@ internal sealed class ToolDispatcher : IToolDispatcher
                         GetInt(paramsObj, McpConstants.ArgRequestedRowLimit),
                         GetObject(paramsObj, McpConstants.ArgParameters)),
                     ct),
-                    res => JsonSerializer.Serialize(res, McpJsonContext.Default.DataExportResult)),
+                    res => JsonSerializer.Serialize(res, McpJsonContext.Verbatim.DataExportResult)),
 
             [McpConstants.ToolExecuteFile] = ExecuteFileAsync,
 
@@ -358,7 +358,7 @@ internal sealed class ToolDispatcher : IToolDispatcher
 
         var content = new List<ToolContent>
         {
-            new() { Type = "text", Text = JsonSerializer.Serialize(result.Value.Names, typeof(IReadOnlyList<string>), McpJsonContext.Default) }
+            new() { Type = "text", Text = JsonSerializer.Serialize(result.Value.Names, typeof(IReadOnlyList<string>), McpJsonContext.Verbatim) }
         };
         if (result.Value.Note is { } note)
         {
