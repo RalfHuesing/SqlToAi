@@ -27,7 +27,7 @@ public sealed class OptimizationBenchmarkServiceTests
         public Task<Result<QueryComparisonResult>> CompareQueriesAsync(QueryComparisonArgs args, CancellationToken ct = default)
         {
             if (Failure is not null) return Task.FromResult(Result<QueryComparisonResult>.Failure(Failure));
-            var res = new QueryComparisonResult(isEqual, isEqual, isEqual, 10, 10, Array.Empty<string>(), "[]", "[]");
+            var res = new QueryComparisonResult(isEqual, isEqual, isEqual, 10, 10, Array.Empty<string>(), [], []);
             return Task.FromResult(Result<QueryComparisonResult>.Success(res));
         }
 

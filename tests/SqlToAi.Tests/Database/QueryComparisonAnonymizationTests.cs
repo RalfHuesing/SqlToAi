@@ -124,12 +124,12 @@ public sealed class QueryComparisonAnonymizationTests
         Assert.False(result.Value.IsEqual);
         foreach (string raw in new[] { SecretName, SecretCode, OnlyInB, "C-99999" })
         {
-            Assert.DoesNotContain(raw, result.Value.RowsInANotInB, StringComparison.Ordinal);
-            Assert.DoesNotContain(raw, result.Value.RowsInBNotInA, StringComparison.Ordinal);
+            Assert.DoesNotContain(raw, result.Value.RowsInANotInB.Raw(), StringComparison.Ordinal);
+            Assert.DoesNotContain(raw, result.Value.RowsInBNotInA.Raw(), StringComparison.Ordinal);
         }
         Assert.True(result.Value.WasAnonymized);
         Assert.Equal(["Customers.Name", "Customers.Code", "CustomersNew.Name", "CustomersNew.Code"], result.Value.AnonymizedColumns);
-        Assert.Equal(SecretName.Length, FirstRow(result.Value.RowsInANotInB).GetProperty("Name").GetString()!.Length);
+        Assert.Equal(SecretName.Length, result.Value.RowsInANotInB[0].GetProperty("Name").GetString()!.Length);
     }
 
     [Theory]
@@ -142,8 +142,8 @@ public sealed class QueryComparisonAnonymizationTests
         var result = await CompareAsync(harness);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(SecretName, FirstRow(result.Value.RowsInANotInB).GetProperty("Name").GetString());
-        Assert.Equal(OnlyInB, FirstRow(result.Value.RowsInBNotInA).GetProperty("Name").GetString());
+        Assert.Equal(SecretName, result.Value.RowsInANotInB[0].GetProperty("Name").GetString());
+        Assert.Equal(OnlyInB, result.Value.RowsInBNotInA[0].GetProperty("Name").GetString());
         Assert.False(result.Value.WasAnonymized);
         Assert.Empty(result.Value.AnonymizedColumns);
     }
@@ -156,7 +156,7 @@ public sealed class QueryComparisonAnonymizationTests
 
         var result = await CompareAsync(harness);
 
-        JsonElement row = FirstRow(result.Value.RowsInANotInB);
+        JsonElement row = result.Value.RowsInANotInB[0];
         Assert.Equal(SecretCode, row.GetProperty("Code").GetString());
         Assert.NotEqual(SecretName, row.GetProperty("Name").GetString());
         Assert.DoesNotContain("Customers.Code", result.Value.AnonymizedColumns);
@@ -177,8 +177,8 @@ public sealed class QueryComparisonAnonymizationTests
 
         var result = await CompareAsync(harness);
 
-        Assert.Equal(SecretCode, FirstRow(result.Value.RowsInANotInB).GetProperty("Code").GetString());
-        Assert.NotEqual("C-99999", FirstRow(result.Value.RowsInBNotInA).GetProperty("Code").GetString());
+        Assert.Equal(SecretCode, result.Value.RowsInANotInB[0].GetProperty("Code").GetString());
+        Assert.NotEqual("C-99999", result.Value.RowsInBNotInA[0].GetProperty("Code").GetString());
     }
 
     [Fact]
@@ -189,8 +189,8 @@ public sealed class QueryComparisonAnonymizationTests
 
         var result = await CompareAsync(harness);
 
-        Assert.DoesNotContain(SecretCode, result.Value.RowsInANotInB, StringComparison.Ordinal);
-        Assert.DoesNotContain(SecretName, result.Value.RowsInANotInB, StringComparison.Ordinal);
+        Assert.DoesNotContain(SecretCode, result.Value.RowsInANotInB.Raw(), StringComparison.Ordinal);
+        Assert.DoesNotContain(SecretName, result.Value.RowsInANotInB.Raw(), StringComparison.Ordinal);
         Assert.Empty(rules.Lookups);
     }
 
@@ -201,7 +201,7 @@ public sealed class QueryComparisonAnonymizationTests
 
         var result = await CompareAsync(harness, "SELECT 'Ralf Huesing' AS Name, 'C-12345' AS Code", "SELECT 'x' AS Name, 'y' AS Code");
 
-        Assert.Equal(SecretName, FirstRow(result.Value.RowsInANotInB).GetProperty("Name").GetString());
+        Assert.Equal(SecretName, result.Value.RowsInANotInB[0].GetProperty("Name").GetString());
         Assert.False(result.Value.WasAnonymized);
     }
 
@@ -212,7 +212,7 @@ public sealed class QueryComparisonAnonymizationTests
 
         var result = await CompareAsync(harness);
 
-        string token = FirstRow(result.Value.RowsInANotInB).GetProperty("Name").GetString()!;
+        string token = result.Value.RowsInANotInB[0].GetProperty("Name").GetString()!;
         Assert.StartsWith(harness.Options.Anonymizer.Tokenization.Prefix, token, StringComparison.Ordinal);
         var target = TestTargets.ResolveTarget(harness.Options, TestConstants.QualifiedDatabaseName);
         Assert.True(harness.Vault.TryResolve(token, target, out string? real));
@@ -246,8 +246,8 @@ public sealed class QueryComparisonAnonymizationTests
             new QueryBenchmarkArgs(TestConstants.QualifiedDatabaseName, QueryA, QueryB), TestContext.Current.CancellationToken);
 
         Assert.True(result.IsSuccess);
-        Assert.DoesNotContain(SecretName, result.Value.Comparison.RowsInANotInB, StringComparison.Ordinal);
-        Assert.DoesNotContain(OnlyInB, result.Value.Comparison.RowsInBNotInA, StringComparison.Ordinal);
+        Assert.DoesNotContain(SecretName, result.Value.Comparison.RowsInANotInB.Raw(), StringComparison.Ordinal);
+        Assert.DoesNotContain(OnlyInB, result.Value.Comparison.RowsInBNotInA.Raw(), StringComparison.Ordinal);
         Assert.True(result.Value.Comparison.WasAnonymized);
     }
 
@@ -271,7 +271,7 @@ public sealed class QueryComparisonAnonymizationTests
         var harness = Build(AccessLevel.ReadOnlyAnonymized);
 
         var result = await CompareAsync(harness);
-        string json = JsonSerializer.Serialize(result.Value, typeof(QueryComparisonResult), SqlToAi.Mcp.McpAnalysisJsonContext.Default);
+        string json = JsonSerializer.Serialize(result.Value, typeof(QueryComparisonResult), SqlToAi.Mcp.McpAnalysisJsonContext.Verbatim);
 
         Assert.Contains("\"was_anonymized\":true", json, StringComparison.Ordinal);
         Assert.Contains("\"anonymized_columns\":[\"Customers.Name\"", json, StringComparison.Ordinal);

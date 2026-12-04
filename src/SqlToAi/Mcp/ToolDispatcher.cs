@@ -218,7 +218,7 @@ internal sealed class ToolDispatcher : IToolDispatcher
                         GetObject(paramsObj, McpConstants.ArgParameters),
                         GetInt(paramsObj, McpConstants.ArgMaxDiffRows) ?? 5),
                     ct),
-                    res => JsonSerializer.Serialize(res, typeof(QueryComparisonResult), McpAnalysisJsonContext.Default)),
+                    res => JsonSerializer.Serialize(res, typeof(QueryComparisonResult), McpAnalysisJsonContext.Verbatim)),
 
             [McpConstants.ToolMeasurePerformance] = (paramsObj, ct) =>
                 CallAsync(() => _performanceMeasurementService.MeasurePerformanceAsync(
@@ -230,7 +230,7 @@ internal sealed class ToolDispatcher : IToolDispatcher
                         GetInt(paramsObj, McpConstants.ArgExecutionRuns) ?? 1,
                         GetBool(paramsObj, McpConstants.ArgIncludePlanAnalysis) ?? true),
                     ct),
-                    res => JsonSerializer.Serialize(res, typeof(PerformanceMeasurementResult), McpAnalysisJsonContext.Default)),
+                    res => JsonSerializer.Serialize(res, typeof(PerformanceMeasurementResult), McpAnalysisJsonContext.Verbatim)),
 
             [McpConstants.ToolBenchmarkOptimization] = (paramsObj, ct) =>
                 CallAsync(() => _benchmarkService.BenchmarkOptimizationAsync(
@@ -244,7 +244,7 @@ internal sealed class ToolDispatcher : IToolDispatcher
                         GetInt(paramsObj, McpConstants.ArgWarmupRuns) ?? 1,
                         GetInt(paramsObj, McpConstants.ArgExecutionRuns) ?? 1),
                     ct),
-                    res => JsonSerializer.Serialize(res, typeof(OptimizationBenchmarkResult), McpAnalysisJsonContext.Default)),
+                    res => JsonSerializer.Serialize(res, typeof(OptimizationBenchmarkResult), McpAnalysisJsonContext.Verbatim)),
 
             [McpConstants.ToolSuggestIndexes] = (paramsObj, ct) =>
                 CallAsync(() => _indexSuggestionService.SuggestIndexesAsync(

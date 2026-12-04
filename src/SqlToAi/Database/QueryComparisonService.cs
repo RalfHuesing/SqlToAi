@@ -188,15 +188,15 @@ public sealed class QueryComparisonService : IQueryComparisonService
                 RowCountA: countA,
                 RowCountB: countB,
                 SchemaDifferences: schemaDiffs,
-                RowsInANotInB: "[]",
-                RowsInBNotInA: "[]");
+                RowsInANotInB: [],
+                RowsInBNotInA: []);
         }
 
         var tracker = new QueryExecutionService.RowAnonymizationTracker();
         var (rowsInANotB, rowsInBNotA) = await ExecuteExceptDiffsAsync(
             connection, transaction, args, paramsA, paramsB, maxDiffRows, (sourceA.Origins, sourceB.Origins), masking, tracker, ct);
 
-        bool isEqual = countMatch && rowsInANotB == "[]" && rowsInBNotA == "[]";
+        bool isEqual = countMatch && rowsInANotB.Count == 0 && rowsInBNotA.Count == 0;
 
         return new QueryComparisonResult(
             IsEqual: isEqual,
@@ -312,7 +312,7 @@ public sealed class QueryComparisonService : IQueryComparisonService
         return result is long l ? l : Convert.ToInt64(result, CultureInfo.InvariantCulture);
     }
 
-    private async Task<(string RowsInANotB, string RowsInBNotA)> ExecuteExceptDiffsAsync(
+    private async Task<(IReadOnlyList<JsonElement> RowsInANotB, IReadOnlyList<JsonElement> RowsInBNotA)> ExecuteExceptDiffsAsync(
         DbConnection connection,
         DbTransaction transaction,
         QueryComparisonArgs args,
@@ -347,9 +347,9 @@ public sealed class QueryComparisonService : IQueryComparisonService
         // Each direction is judged by the source query its rows come from, exactly as sql_execute_query judges that query.
         var maskingA = masking with { Anonymize = masking.Anonymize && !SqlColumnReferenceDetector.IsColumnIndependent(args.QueryA) };
         var maskingB = masking with { Anonymize = masking.Anonymize && !SqlColumnReferenceDetector.IsColumnIndependent(args.QueryB) };
-        string diffAnotB = await ExecuteDiffQueryAsync(
+        var diffAnotB = await ExecuteDiffQueryAsync(
             connection, transaction, new DiffQuery(sqlExceptAnotB, paramsA, paramsB, maxDiffRows, origins.A, maskingA, tracker), ct);
-        string diffBnotA = await ExecuteDiffQueryAsync(
+        var diffBnotA = await ExecuteDiffQueryAsync(
             connection, transaction, new DiffQuery(sqlExceptBnotA, paramsB, paramsA, maxDiffRows, origins.B, maskingB, tracker), ct);
 
         return (diffAnotB, diffBnotA);
@@ -364,7 +364,7 @@ public sealed class QueryComparisonService : IQueryComparisonService
         DiffMasking Masking,
         QueryExecutionService.RowAnonymizationTracker Tracker);
 
-    private async Task<string> ExecuteDiffQueryAsync(
+    private async Task<IReadOnlyList<JsonElement>> ExecuteDiffQueryAsync(
         DbConnection connection,
         DbTransaction transaction,
         DiffQuery diff,
@@ -395,10 +395,9 @@ public sealed class QueryComparisonService : IQueryComparisonService
 
         var anonCtx = await ResolveDiffAnonymizationAsync(diff, names, ct);
 
-        var sb = new StringBuilder();
-        int count = 0;
+        var rows = new List<JsonElement>();
 
-        while (count < maxDiffRows && await reader.ReadAsync(ct))
+        while (rows.Count < maxDiffRows && await reader.ReadAsync(ct))
         {
             var rowDict = new Dictionary<string, object?>(names.Length, StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < names.Length; i++)
@@ -406,11 +405,10 @@ public sealed class QueryComparisonService : IQueryComparisonService
                 object? raw = await reader.IsDBNullAsync(i, ct) ? null : reader.GetValue(i);
                 rowDict[names[i]] = QueryExecutionService.AnonymizeCell(_anonymization.Anonymizer, names[i], raw, anonCtx, i, diff.Tracker);
             }
-            sb.AppendLine(JsonSerializer.Serialize(rowDict, typeof(Dictionary<string, object?>), SqlToAi.Mcp.McpJsonContext.Default));
-            count++;
+            rows.Add(JsonSerializer.SerializeToElement(rowDict, typeof(Dictionary<string, object?>), SqlToAi.Mcp.McpJsonContext.Default));
         }
 
-        return count == 0 ? "[]" : sb.ToString().TrimEnd();
+        return rows;
     }
 
     private async Task<QueryExecutionService.AnonymizationContext> ResolveDiffAnonymizationAsync(

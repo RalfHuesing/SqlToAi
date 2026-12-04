@@ -317,7 +317,7 @@ public sealed class ToolRegistry
                 [McpConstants.ArgParametersA]  = new() { Type = "object", Description = "Optional dictionary of parameters for Query A." },
                 [McpConstants.ArgParametersB]  = new() { Type = "object", Description = "Optional dictionary of parameters for Query B." },
                 [McpConstants.ArgParameters]   = new() { Type = "object", Description = "Optional shared dictionary of parameters for both queries." },
-                [McpConstants.ArgMaxDiffRows]  = new() { Type = "integer", Description = "Maximum example diff rows to return when queries differ. Default is 5." }
+                [McpConstants.ArgMaxDiffRows]  = new() { Type = "integer", Description = "Maximum example diff rows to return per direction when queries differ; returned as JSON arrays of row objects. Default is 5." }
             },
             Required = [McpConstants.ArgDatabase, McpConstants.ArgQueryA, McpConstants.ArgQueryB]
         }

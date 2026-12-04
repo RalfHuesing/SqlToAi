@@ -255,10 +255,11 @@ public sealed class QueryComparisonServiceTests
         Assert.False(result.Value.IsEqual);
         Assert.Equal(4, result.Value.RowCountA);
         Assert.Equal(4, result.Value.RowCountB);
-        Assert.Equal(expectedRows, result.Value.RowsInANotInB.Split('\n').Length);
-        Assert.Equal(expectedRows, result.Value.RowsInBNotInA.Split('\n').Length);
-        Assert.Contains("\"Value\":1", result.Value.RowsInANotInB, StringComparison.Ordinal);
-        Assert.Contains("\"Value\":101", result.Value.RowsInBNotInA, StringComparison.Ordinal);
+        Assert.Equal(expectedRows, result.Value.RowsInANotInB.Count);
+        Assert.Equal(expectedRows, result.Value.RowsInBNotInA.Count);
+        Assert.Equal(JsonValueKind.Number, result.Value.RowsInANotInB[0].GetProperty("Value").ValueKind);
+        Assert.Equal(1, result.Value.RowsInANotInB[0].GetProperty("Value").GetInt32());
+        Assert.Equal(101, result.Value.RowsInBNotInA[0].GetProperty("Value").GetInt32());
         Assert.Equal(2, factory.DifferenceCalls);
         Assert.Equal(1, factory.Connection?.LastTransaction?.RollbackCount);
         Assert.Equal(0, factory.Connection?.LastTransaction?.CommitCount);
@@ -274,8 +275,10 @@ public sealed class QueryComparisonServiceTests
 
         Assert.True(result.IsSuccess);
         Assert.True(result.Value.IsEqual);
-        Assert.Equal("[]", result.Value.RowsInANotInB);
-        Assert.Equal("[]", result.Value.RowsInBNotInA);
+        Assert.Empty(result.Value.RowsInANotInB);
+        Assert.Empty(result.Value.RowsInBNotInA);
+        Assert.Contains("\"rows_in_a_not_in_b\":[]", JsonSerializer.Serialize(
+            result.Value, typeof(QueryComparisonResult), SqlToAi.Mcp.McpAnalysisJsonContext.Verbatim), StringComparison.Ordinal);
         Assert.Equal(2, factory.DifferenceCalls);
         Assert.Equal(1, factory.Connection?.LastTransaction?.RollbackCount);
     }

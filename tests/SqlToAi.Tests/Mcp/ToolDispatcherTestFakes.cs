@@ -416,6 +416,8 @@ internal sealed class FakeQueryComparisonService : IQueryComparisonService
 
     public bool CompareCalled { get; private set; }
 
+    public QueryComparisonResult? Response { get; init; }
+
     public Task<Result<QueryComparisonResult>> CompareQueriesAsync(
         string databaseName, string queryA, string queryB, CancellationToken cancellationToken = default)
         => CompareQueriesAsync(new QueryComparisonArgs(databaseName, queryA, queryB), cancellationToken);
@@ -424,7 +426,7 @@ internal sealed class FakeQueryComparisonService : IQueryComparisonService
         QueryComparisonArgs args, CancellationToken cancellationToken = default)
     {
         CompareCalled = true;
-        var res = new QueryComparisonResult(true, true, true, 10, 10, Array.Empty<string>(), "[]", "[]");
+        var res = Response ?? new QueryComparisonResult(true, true, true, 10, 10, Array.Empty<string>(), [], []);
         return Task.FromResult(Result<QueryComparisonResult>.Success(res));
     }
 }
@@ -454,6 +456,8 @@ internal sealed class FakeOptimizationBenchmarkService : IOptimizationBenchmarkS
 {
     public bool BenchmarkCalled { get; private set; }
 
+    public QueryComparisonResult? Comparison { get; init; }
+
     public Task<Result<OptimizationBenchmarkResult>> BenchmarkOptimizationAsync(
         string databaseName, string queryA, string queryB, CancellationToken cancellationToken = default)
         => BenchmarkOptimizationAsync(new QueryBenchmarkArgs(databaseName, queryA, queryB), cancellationToken);
@@ -462,7 +466,7 @@ internal sealed class FakeOptimizationBenchmarkService : IOptimizationBenchmarkS
         QueryBenchmarkArgs args, CancellationToken cancellationToken = default)
     {
         BenchmarkCalled = true;
-        var comp = new QueryComparisonResult(true, true, true, 10, 10, Array.Empty<string>(), "[]", "[]");
+        var comp = Comparison ?? new QueryComparisonResult(true, true, true, 10, 10, Array.Empty<string>(), [], []);
         var perf = new PerformanceMeasurementResult(args.DatabaseName, 1, 1, new PerformanceMetrics(10, 15, 100, 0, 0), Array.Empty<PerformancePlanWarning>(), true, null);
         var deltas = new BenchmarkMetricsDelta(new MetricDelta(10, 5, -5, -50.0), new MetricDelta(15, 10, -5, -33.3), new MetricDelta(100, 50, -50, -50.0), new MetricDelta(0, 0, 0, 0.0));
         var res = new OptimizationBenchmarkResult(args.DatabaseName, BenchmarkVerdict.Recommended, "Summary", comp, perf, perf, deltas);

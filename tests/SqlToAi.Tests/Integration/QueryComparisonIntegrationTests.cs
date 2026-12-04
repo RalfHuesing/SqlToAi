@@ -40,10 +40,8 @@ public sealed class QueryComparisonIntegrationTests
                 $"SELECT ProjectName AS {column} FROM dbo.FakeProjects WHERE Mandant = 2"),
             TestContext.Current.CancellationToken);
 
-    private static string[] Names(string samples) =>
-        samples.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(line => { using var document = JsonDocument.Parse(line); return document.RootElement.EnumerateObject().First().Value.GetString()!; })
-            .ToArray();
+    private static string[] Names(IReadOnlyList<JsonElement> samples) =>
+        samples.Select(row => row.EnumerateObject().First().Value.GetString()!).ToArray();
 
     [Fact]
     public async Task CompareQueries_MasksSamplesAgainstARealServer_OnAnonymizedLevels()
@@ -52,8 +50,8 @@ public sealed class QueryComparisonIntegrationTests
 
         Assert.True(result.IsSuccess, IntegrationAssertions.FormatFailure(result));
         Assert.False(result.Value.IsEqual);
-        Assert.DoesNotContain(AlphaName, result.Value.RowsInANotInB, StringComparison.Ordinal);
-        Assert.DoesNotContain("Gamma", result.Value.RowsInBNotInA, StringComparison.Ordinal);
+        Assert.DoesNotContain(AlphaName, result.Value.RowsInANotInB.Raw(), StringComparison.Ordinal);
+        Assert.DoesNotContain("Gamma", result.Value.RowsInBNotInA.Raw(), StringComparison.Ordinal);
         Assert.True(result.Value.WasAnonymized);
         Assert.Contains("FakeProjects.ProjectName", result.Value.AnonymizedColumns);
     }
@@ -82,7 +80,7 @@ public sealed class QueryComparisonIntegrationTests
         var aliasOnly = new ColumnNameRuleProvider("Title");
         var masked = await CompareAsync(Build(AccessLevel.ReadWriteAnonymized, aliasOnly), column: "Title");
 
-        Assert.DoesNotContain(AlphaName, masked.Value.RowsInANotInB, StringComparison.Ordinal);
+        Assert.DoesNotContain(AlphaName, masked.Value.RowsInANotInB.Raw(), StringComparison.Ordinal);
         Assert.Contains("FakeProjects.ProjectName (as Title)", masked.Value.AnonymizedColumns);
     }
 }
