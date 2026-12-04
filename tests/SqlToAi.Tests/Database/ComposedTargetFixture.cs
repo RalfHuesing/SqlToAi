@@ -36,12 +36,14 @@ internal sealed class ComposedTargetFixture
             new AnonymizationDependencies(anonymizer, rules, new QueryTokenResolver(Vault, options)),
             options, NullLogger<QueryExecutionService>.Instance);
         var validation = new QueryValidationService(Factory, safety, options, NullLogger<QueryValidationService>.Instance);
-        var script = new ScriptExecutionService(Factory, safety, Query, options, NullLogger<ScriptExecutionService>.Instance);
+        var script = new ScriptExecutionService(
+            Factory, safety, Query, options, NullLogger<ScriptExecutionService>.Instance, new QueryTokenResolver(Vault, options));
         var metadata = new MetadataProvider(Factory, options, NullLogger<MetadataProvider>.Instance);
         var schema = new SchemaService(Factory, access, catalog, metadata,
             new AnonymizationPolicyResolver(options, rules), options, NullLogger<SchemaService>.Instance);
         var dependencies = new QueryExecutionDependencies(Factory, safety, options);
-        var comparison = new QueryComparisonService(dependencies, NullLogger<QueryComparisonService>.Instance);
+        var comparison = new QueryComparisonService(
+            dependencies, new AnonymizationDependencies(anonymizer, rules, new QueryTokenResolver(Vault, options)), NullLogger<QueryComparisonService>.Instance);
         var performance = new PerformanceMeasurementService(dependencies, NullLogger<PerformanceMeasurementService>.Instance);
         var analysis = new DatabaseAnalysisServices(performance, comparison,
             new OptimizationBenchmarkService(comparison, performance, options),

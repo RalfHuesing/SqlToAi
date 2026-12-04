@@ -37,6 +37,17 @@ public static class SqlToAiErrorMapper
         return SqlToAiError.QueryError(queryErrorMessage);
     }
 
+    // Raw server text can echo data values (key violations, conversion failures); anonymized levels therefore
+    // report only the error number.
+    public static SqlToAiError MapQueryException(Exception ex, bool anonymized) =>
+        MapException(ex, anonymized ? BuildAnonymizedQueryErrorMessage(ex) : null);
+
+    private static string BuildAnonymizedQueryErrorMessage(Exception ex) => ex switch
+    {
+        SqlException sqlEx => $"(SQL error {sqlEx.Number}) the query failed during execution. Check syntax and column types; see server-side logs for details.",
+        _ => "the query failed during execution.",
+    };
+
     public static bool IsTimeoutException(Exception ex)
     {
         if (ex is PrimaryConnectionException connectionException)

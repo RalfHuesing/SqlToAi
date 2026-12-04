@@ -27,6 +27,7 @@ public sealed class QueryComparisonServiceTests
 
         return new QueryComparisonService(
             dependencies,
+            AnonymizationTestHelper.Dependencies(Options.Create(options)),
             NullLogger<QueryComparisonService>.Instance);
     }
 

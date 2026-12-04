@@ -93,6 +93,10 @@ internal static class ScriptExecutionReportRenderer
         builder.AppendLine();
         builder.Append("#### Execution ").Append(executionNumber).AppendLine();
         AppendMetadata(builder, "row_count", execution.RowCount.ToString(CultureInfo.InvariantCulture));
+        if (execution.Truncated)
+        {
+            AppendMetadata(builder, "truncation", execution.DescribeTruncation());
+        }
         AppendMetadata(builder, "elapsed_ms", execution.ElapsedMs.ToString(CultureInfo.InvariantCulture));
         AppendMetadata(builder, "cpu_time_ms", execution.CpuTimeMs.ToString(CultureInfo.InvariantCulture));
         AppendMetadata(builder, "logical_reads", execution.LogicalReads.ToString(CultureInfo.InvariantCulture));

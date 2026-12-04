@@ -167,7 +167,8 @@ internal sealed class ToolDispatcher : IToolDispatcher
                 string countPhrase = queryResult.HasResultSet
                     ? $"{queryResult.RowCount} rows returned"
                     : $"{queryResult.RecordsAffected} rows affected";
-                string execInfoText = $"Execution Info: accessLevel={queryResult.AccessLevel} | transaction={transactionOutcome} | {countPhrase} in {queryResult.ElapsedMs} ms | cpu: {queryResult.CpuTimeMs} ms | logical reads: {queryResult.LogicalReads}.";
+                string truncation = queryResult.Truncated ? $" | {queryResult.DescribeTruncation()}" : string.Empty;
+                string execInfoText = $"Execution Info: accessLevel={queryResult.AccessLevel} | transaction={transactionOutcome} | {countPhrase} in {queryResult.ElapsedMs} ms{truncation} | cpu: {queryResult.CpuTimeMs} ms | logical reads: {queryResult.LogicalReads}.\n";
                 var contentList = new List<ToolContent>();
 
                 if (queryResult.WasAnonymized)
@@ -271,15 +272,17 @@ internal sealed class ToolDispatcher : IToolDispatcher
 
     private static string BuildAnonymizationNote(QueryExecutionResult queryResult)
     {
-        string columnsList = string.Join(", ", queryResult.AnonymizedColumns);
-        string note = $"Note: The following query results have been anonymized (Mode: {queryResult.AnonymizationMode}) to protect PII. The following columns were anonymized: {columnsList}. " +
-            "If this task needs any of these columns in clear text, tell the user which of these Table.Column names are affected and propose an exclusion rule rather than treating the scrambled values as real data; " +
-            "for a view or computed column, trace the real source with sql_get_object_references first.";
+        string columnsList = string.Join(", ", queryResult.AnonymizedColumns.Select(column =>
+            queryResult.SearchableTokenColumns.Contains(column) ? $"{column} (searchable token)" : column));
+        string note = $"Note: The query results have been anonymized (mode: {queryResult.AnonymizationMode}) to protect PII.\n" +
+            $"Anonymized columns: {columnsList}.\n" +
+            "Columns are named by their output name and prefixed with the base table when the base column is known; a base column that differs from the output name is shown as Table.Column (as alias). " +
+            "If this task needs any of these columns in clear text, tell the user which columns are affected and propose an exclusion rule rather than treating the anonymized values as real data; " +
+            "for a view or computed column, trace the real source with sql_get_object_references first.\n";
 
         if (queryResult.SearchableTokenColumns.Count > 0)
         {
-            string searchableList = string.Join(", ", queryResult.SearchableTokenColumns);
-            note += $" Of these, {searchableList} are searchable tokens, not masked text: still not the real value, but reuse it verbatim (unchanged) on the same target in a later query's WHERE/JOIN/LIKE/IN/range predicate on that column — the server resolves it back to the real value before executing.";
+            note += "Columns marked (searchable token) hold tokens, not masked text: still not the real value, but reuse a token verbatim (unchanged) on the same target in a later query's WHERE/JOIN/LIKE/IN/range predicate on that column — the server resolves it back to the real value before executing.\n";
         }
 
         return note;

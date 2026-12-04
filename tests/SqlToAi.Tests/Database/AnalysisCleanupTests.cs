@@ -96,10 +96,10 @@ public sealed class AnalysisCleanupTests
 
     private static async Task<SqlToAiError?> RunAsync(bool performance, RollbackTestConnectionFactory factory, CancellationToken token)
     {
+        var options = Options.Create(new SqlToAiOptions { QueryExecution = new QueryExecutionOptions { CommandTimeoutSeconds = 17 } }
+            .WithNamedServers(TestTargets.ServerAlias));
         var dependencies = new QueryExecutionDependencies(factory,
-            new FakeQuerySafetyValidator(new QuerySafetyCheckResult(AccessLevel.ReadOnly, false)),
-            Options.Create(new SqlToAiOptions { QueryExecution = new QueryExecutionOptions { CommandTimeoutSeconds = 17 } }
-                .WithNamedServers(TestTargets.ServerAlias)));
+            new FakeQuerySafetyValidator(new QuerySafetyCheckResult(AccessLevel.ReadOnly, false)), options);
         if (performance)
         {
             var service = new PerformanceMeasurementService(dependencies, NullLogger<PerformanceMeasurementService>.Instance);
@@ -107,7 +107,7 @@ public sealed class AnalysisCleanupTests
                 "SELECT 1 AS Value", WarmupRuns: 0, ExecutionRuns: 1, IncludePlanAnalysis: false), token);
             return result.IsFailure ? result.Error : null;
         }
-        var comparison = new QueryComparisonService(dependencies, NullLogger<QueryComparisonService>.Instance);
+        var comparison = new QueryComparisonService(dependencies, AnonymizationTestHelper.Dependencies(options), NullLogger<QueryComparisonService>.Instance);
         var compared = await comparison.CompareQueriesAsync(TestConstants.QualifiedDatabaseName, "SELECT 1 AS Value", "SELECT 1 AS Value", token);
         return compared.IsFailure ? compared.Error : null;
     }

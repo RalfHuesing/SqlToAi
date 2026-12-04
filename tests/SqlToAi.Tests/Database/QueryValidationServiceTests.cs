@@ -180,6 +180,30 @@ public sealed class QueryValidationServiceTests
         Assert.Equal(0, factory.LastConnection?.LastTransaction?.CommitCount);
     }
 
+    [Theory]
+    [InlineData(AccessLevel.ReadOnlyAnonymized, false)]
+    [InlineData(AccessLevel.ReadWriteAnonymized, false)]
+    [InlineData(AccessLevel.ReadOnly, true)]
+    [InlineData(AccessLevel.ReadWrite, true)]
+    [InlineData(AccessLevel.SchemaOnly, true)]
+    public async Task ValidateQueryAsync_EchoesRawServerMessageOnlyOnLevelsWithoutAnonymization(AccessLevel level, bool rawMessage)
+    {
+        const string serverText = "Ungültiger Spaltenname 'Secret-Column-42'.";
+        var factory = new ValidationMockConnectionFactory(throwOnExecute: SqlExceptionFactory.Create(207, serverText));
+        var service = BuildService(factory: factory, accessLevel: level);
+
+        var result = await service.ValidateQueryAsync(TestConstants.QualifiedDatabaseName, "SELECT x FROM t", TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(SqlToAiError.QueryErrorCode, result.Error.Code);
+        Assert.Equal(rawMessage, result.Error.Message.Contains(serverText, StringComparison.Ordinal));
+        if (!rawMessage)
+        {
+            Assert.Contains("(SQL error 207)", result.Error.Message, StringComparison.Ordinal);
+        }
+        Assert.Equal(1, factory.LastConnection?.LastTransaction?.RollbackCount);
+    }
+
     [Fact]
     public async Task ValidateQueryAsync_ShouldReturnTimeout_WhenExecutionTimesOut()
     {

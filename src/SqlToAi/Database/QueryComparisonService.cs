@@ -17,15 +17,22 @@ public sealed class QueryComparisonService : IQueryComparisonService
             "Query comparison failed for database {Database}.");
 
     private readonly QueryExecutionDependencies _dependencies;
+    private readonly AnonymizationDependencies _anonymization;
     private readonly ILogger<QueryComparisonService> _logger;
 
     internal QueryComparisonService(
         QueryExecutionDependencies dependencies,
+        AnonymizationDependencies anonymization,
         ILogger<QueryComparisonService> logger)
     {
         _dependencies = dependencies;
+        _anonymization = anonymization;
         _logger = logger;
     }
+
+    private sealed record DiffMasking(bool Anonymize, DatabaseTargetContext Target, AccessLevel LoginLevel);
+
+    private sealed record SourceColumns(List<(string Name, string Type)> Columns, QueryExecutionService.ColumnOrigin?[] Origins);
 
     public Task<Result<QueryComparisonResult>> CompareQueriesAsync(
         string databaseName,
@@ -109,6 +116,7 @@ public sealed class QueryComparisonService : IQueryComparisonService
         }
 
         int effectiveMaxDiff = Math.Clamp(args.MaxDiffRows, 1, _dependencies.QueryExecutionOptions.MaxRowLimit);
+        var masking = new DiffMasking(safetyResultA.Value.AccessLevel.RequiresAnonymization(), target, loginLevel);
 
         try
         {
@@ -121,7 +129,7 @@ public sealed class QueryComparisonService : IQueryComparisonService
             try
             {
                 comparisonResult = await PerformComparisonAsync(
-                    connection, transaction, args, effectiveParamsA, effectiveParamsB, effectiveMaxDiff, cancellationToken);
+                    connection, transaction, args, effectiveParamsA, effectiveParamsB, effectiveMaxDiff, masking, cancellationToken);
             }
             catch
             {
@@ -140,7 +148,7 @@ public sealed class QueryComparisonService : IQueryComparisonService
         catch (Exception ex)
         {
             LogComparisonFailed(_logger, target.QualifiedName, ex);
-            return SqlToAiErrorMapper.MapException(ex);
+            return SqlToAiErrorMapper.MapQueryException(ex, masking.Anonymize);
         }
     }
 
@@ -160,9 +168,12 @@ public sealed class QueryComparisonService : IQueryComparisonService
         object? paramsA,
         object? paramsB,
         int maxDiffRows,
+        DiffMasking masking,
         CancellationToken ct)
     {
-        var (schemaMatch, schemaDiffs) = await CompareSchemasAsync(connection, transaction, args.QueryA, args.QueryB, paramsA, paramsB, ct);
+        var sourceA = await GetSchemaColumnsAsync(connection, transaction, args.QueryA, paramsA, masking.Anonymize, ct);
+        var sourceB = await GetSchemaColumnsAsync(connection, transaction, args.QueryB, paramsB, masking.Anonymize, ct);
+        var (schemaMatch, schemaDiffs) = CompareSchemas(sourceA.Columns, sourceB.Columns);
 
         long countA = await ExecuteCountAsync(connection, transaction, args.QueryA, paramsA, ct);
         long countB = await ExecuteCountAsync(connection, transaction, args.QueryB, paramsB, ct);
@@ -181,8 +192,9 @@ public sealed class QueryComparisonService : IQueryComparisonService
                 RowsInBNotInA: "[]");
         }
 
+        var tracker = new QueryExecutionService.RowAnonymizationTracker();
         var (rowsInANotB, rowsInBNotA) = await ExecuteExceptDiffsAsync(
-            connection, transaction, args, paramsA, paramsB, maxDiffRows, ct);
+            connection, transaction, args, paramsA, paramsB, maxDiffRows, (sourceA.Origins, sourceB.Origins), masking, tracker, ct);
 
         bool isEqual = countMatch && rowsInANotB == "[]" && rowsInBNotA == "[]";
 
@@ -194,22 +206,18 @@ public sealed class QueryComparisonService : IQueryComparisonService
             RowCountB: countB,
             SchemaDifferences: Array.Empty<string>(),
             RowsInANotInB: rowsInANotB,
-            RowsInBNotInA: rowsInBNotA);
+            RowsInBNotInA: rowsInBNotA)
+        {
+            WasAnonymized = tracker.WasAnonymized,
+            AnonymizedColumns = tracker.AnonymizedColumns
+        };
     }
 
-    private async Task<(bool Match, List<string> Diffs)> CompareSchemasAsync(
-        DbConnection connection,
-        DbTransaction transaction,
-        string queryA,
-        string queryB,
-        object? paramsA,
-        object? paramsB,
-        CancellationToken ct)
+    private static (bool Match, List<string> Diffs) CompareSchemas(
+        List<(string Name, string Type)> colsA,
+        List<(string Name, string Type)> colsB)
     {
         var diffs = new List<string>();
-
-        var colsA = await GetSchemaColumnsAsync(connection, transaction, queryA, paramsA, ct);
-        var colsB = await GetSchemaColumnsAsync(connection, transaction, queryB, paramsB, ct);
 
         if (colsA.Count != colsB.Count)
         {
@@ -235,11 +243,14 @@ public sealed class QueryComparisonService : IQueryComparisonService
         return (diffs.Count == 0, diffs);
     }
 
-    private async Task<List<(string Name, string Type)>> GetSchemaColumnsAsync(
+    // On anonymized targets the base column of each output column is read here, from the source query itself: the
+    // EXCEPT queries that return the sample rows have no resolvable base columns.
+    private async Task<SourceColumns> GetSchemaColumnsAsync(
         DbConnection connection,
         DbTransaction transaction,
         string query,
         object? parameters,
+        bool resolveOrigins,
         CancellationToken ct)
     {
         await using var cmd = connection.CreateCommand();
@@ -248,13 +259,28 @@ public sealed class QueryComparisonService : IQueryComparisonService
         cmd.Transaction = transaction;
         SqlParameterBinder.BindParameters(cmd, parameters);
 
-        await using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.SchemaOnly, ct);
-        var list = new List<(string Name, string Type)>(reader.FieldCount);
-        for (int i = 0; i < reader.FieldCount; i++)
+        CommandBehavior behavior = resolveOrigins ? CommandBehavior.SchemaOnly | CommandBehavior.KeyInfo : CommandBehavior.SchemaOnly;
+        await using var reader = await cmd.ExecuteReaderAsync(behavior, ct);
+        if (!resolveOrigins)
         {
-            list.Add((reader.GetName(i), reader.GetDataTypeName(i)));
+            var all = new List<(string Name, string Type)>(reader.FieldCount);
+            for (int i = 0; i < reader.FieldCount; i++)
+            {
+                all.Add((reader.GetName(i), reader.GetDataTypeName(i)));
+            }
+            return new SourceColumns(all, []);
         }
-        return list;
+
+        var visible = QueryExecutionService.GetColumnNames(reader);
+        var readerOrigins = QueryExecutionService.GetColumnOrigins(reader);
+        var list = new List<(string Name, string Type)>(visible.Length);
+        var origins = new QueryExecutionService.ColumnOrigin?[visible.Length];
+        for (int i = 0; i < visible.Length; i++)
+        {
+            list.Add((visible[i].Name, reader.GetDataTypeName(visible[i].Ordinal)));
+            origins[i] = readerOrigins[visible[i].Ordinal];
+        }
+        return new SourceColumns(list, origins);
     }
 
     private async Task<long> ExecuteCountAsync(
@@ -293,6 +319,9 @@ public sealed class QueryComparisonService : IQueryComparisonService
         object? paramsA,
         object? paramsB,
         int maxDiffRows,
+        (QueryExecutionService.ColumnOrigin?[] A, QueryExecutionService.ColumnOrigin?[] B) origins,
+        DiffMasking masking,
+        QueryExecutionService.RowAnonymizationTracker tracker,
         CancellationToken ct)
     {
         var dA = QueryDeconstructor.Deconstruct(args.QueryA);
@@ -315,21 +344,36 @@ public sealed class QueryComparisonService : IQueryComparisonService
         string sqlExceptAnotB = $"{prefix}SELECT * FROM ({dA.MainSelect}) AS QA EXCEPT SELECT * FROM ({dB.MainSelect}) AS QB";
         string sqlExceptBnotA = $"{prefix}SELECT * FROM ({dB.MainSelect}) AS QB EXCEPT SELECT * FROM ({dA.MainSelect}) AS QA";
 
-        string diffAnotB = await ExecuteDiffQueryAsync(connection, transaction, sqlExceptAnotB, paramsA, paramsB, maxDiffRows, ct);
-        string diffBnotA = await ExecuteDiffQueryAsync(connection, transaction, sqlExceptBnotA, paramsB, paramsA, maxDiffRows, ct);
+        // Each direction is judged by the source query its rows come from, exactly as sql_execute_query judges that query.
+        var maskingA = masking with { Anonymize = masking.Anonymize && !SqlColumnReferenceDetector.IsColumnIndependent(args.QueryA) };
+        var maskingB = masking with { Anonymize = masking.Anonymize && !SqlColumnReferenceDetector.IsColumnIndependent(args.QueryB) };
+        string diffAnotB = await ExecuteDiffQueryAsync(
+            connection, transaction, new DiffQuery(sqlExceptAnotB, paramsA, paramsB, maxDiffRows, origins.A, maskingA, tracker), ct);
+        string diffBnotA = await ExecuteDiffQueryAsync(
+            connection, transaction, new DiffQuery(sqlExceptBnotA, paramsB, paramsA, maxDiffRows, origins.B, maskingB, tracker), ct);
 
         return (diffAnotB, diffBnotA);
     }
 
+    private sealed record DiffQuery(
+        string Sql,
+        object? PrimaryParams,
+        object? SecondaryParams,
+        int MaxRows,
+        QueryExecutionService.ColumnOrigin?[] Origins,
+        DiffMasking Masking,
+        QueryExecutionService.RowAnonymizationTracker Tracker);
+
     private async Task<string> ExecuteDiffQueryAsync(
         DbConnection connection,
         DbTransaction transaction,
-        string exceptQuery,
-        object? primaryParams,
-        object? secondaryParams,
-        int maxDiffRows,
+        DiffQuery diff,
         CancellationToken ct)
     {
+        string exceptQuery = diff.Sql;
+        object? primaryParams = diff.PrimaryParams;
+        object? secondaryParams = diff.SecondaryParams;
+        int maxDiffRows = diff.MaxRows;
         await using var cmd = connection.CreateCommand();
         cmd.CommandTimeout = _dependencies.QueryExecutionOptions.CommandTimeoutSeconds;
         cmd.CommandText = exceptQuery;
@@ -349,6 +393,8 @@ public sealed class QueryComparisonService : IQueryComparisonService
             names[i] = reader.GetName(i);
         }
 
+        var anonCtx = await ResolveDiffAnonymizationAsync(diff, names, ct);
+
         var sb = new StringBuilder();
         int count = 0;
 
@@ -357,12 +403,29 @@ public sealed class QueryComparisonService : IQueryComparisonService
             var rowDict = new Dictionary<string, object?>(names.Length, StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < names.Length; i++)
             {
-                rowDict[names[i]] = await reader.IsDBNullAsync(i, ct) ? null : reader.GetValue(i);
+                object? raw = await reader.IsDBNullAsync(i, ct) ? null : reader.GetValue(i);
+                rowDict[names[i]] = QueryExecutionService.AnonymizeCell(_anonymization.Anonymizer, names[i], raw, anonCtx, i, diff.Tracker);
             }
             sb.AppendLine(JsonSerializer.Serialize(rowDict, typeof(Dictionary<string, object?>), SqlToAi.Mcp.McpJsonContext.Default));
             count++;
         }
 
         return count == 0 ? "[]" : sb.ToString().TrimEnd();
+    }
+
+    private async Task<QueryExecutionService.AnonymizationContext> ResolveDiffAnonymizationAsync(
+        DiffQuery diff, string[] names, CancellationToken ct)
+    {
+        if (!diff.Masking.Anonymize)
+        {
+            return new QueryExecutionService.AnonymizationContext(false, null, null, false, diff.Masking.Target);
+        }
+
+        // Unknown origins stay fail-safe masked; a count mismatch cannot happen after a matching schema comparison.
+        var origins = diff.Origins.Length == names.Length ? diff.Origins : new QueryExecutionService.ColumnOrigin?[names.Length];
+        var columns = names.Select((name, ordinal) => new QueryExecutionService.ResultColumn(ordinal, name)).ToArray();
+        return await QueryExecutionService.ResolveAnonymizationContextAsync(
+            origins, columns, diff.Masking.Target, diff.Masking.LoginLevel,
+            _anonymization.RuleProvider, _dependencies.TokenizationOptions.IsUsable, ct);
     }
 }

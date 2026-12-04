@@ -27,6 +27,24 @@ public sealed class PerformanceMeasurementServiceTests
             NullLogger<PerformanceMeasurementService>.Instance);
     }
 
+    [Theory]
+    [InlineData(AccessLevel.ReadOnlyAnonymized, false)]
+    [InlineData(AccessLevel.ReadWriteAnonymized, false)]
+    [InlineData(AccessLevel.ReadOnly, true)]
+    public async Task MeasurePerformanceAsync_EchoesRawServerTextOnlyOnLevelsWithoutAnonymization(AccessLevel level, bool rawMessage)
+    {
+        const string serverText = "Conversion failed when converting the varchar value 'secret-value-xyz' to data type int.";
+        var factory = new ValidationMockConnectionFactory(throwOnExecute: SqlExceptionFactory.Create(245, serverText));
+        var service = BuildService(accessLevel: level, factory: factory);
+
+        var result = await service.MeasurePerformanceAsync(
+            new QueryPerformanceArgs(TestConstants.QualifiedDatabaseName, "SELECT 1", WarmupRuns: 0, ExecutionRuns: 1, IncludePlanAnalysis: false),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(rawMessage, result.Error.Message.Contains("secret-value-xyz", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void ParseExecutionPlanXml_MissingIndexAndImplicitConversion_ParsesWarningsCorrectly()
     {

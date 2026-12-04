@@ -315,6 +315,44 @@ public sealed class DataExportServiceTests
         Assert.False(File.Exists(outputPath));
     }
 
+    [Theory]
+    [InlineData(AccessLevel.ReadOnlyAnonymized, false)]
+    [InlineData(AccessLevel.ReadWriteAnonymized, false)]
+    [InlineData(AccessLevel.ReadOnly, true)]
+    [InlineData(AccessLevel.ReadWrite, true)]
+    public async Task ExportDataAsync_EchoesRawServerTextOnlyOnLevelsWithoutAnonymization(AccessLevel level, bool rawMessage)
+    {
+        using var temp = TestTempDirectory.Create();
+        const string serverText = "Ungültiger Spaltenname 'Secret-Column-42'.";
+        var rowConfig = new MockQueryRowConfig(ThrowOnExecute: SqlExceptionFactory.Create(207, serverText));
+        var (service, _) = CreateService(accessLevel: level, rowConfig: rowConfig);
+
+        var result = await service.ExportDataAsync(
+            new DataExportRequest("test/DemoDB", "SELECT x FROM t", Path.Combine(temp.DirectoryPath, "out.csv")), TestCt);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(SqlToAiError.QueryErrorCode, result.Error.Code);
+        Assert.Equal(rawMessage, result.Error.Message.Contains(serverText, StringComparison.Ordinal));
+        Assert.Equal(!rawMessage, result.Error.Message.Contains("(SQL error 207)", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(AccessLevel.ReadOnly, "BEGIN TRAN")]
+    [InlineData(AccessLevel.ReadWrite, "COMMIT")]
+    [InlineData(AccessLevel.ReadWriteAnonymized, "ROLLBACK TRAN")]
+    public async Task ExportDataAsync_RejectsCallerTransactionControlBeforeOpeningAConnection(AccessLevel level, string query)
+    {
+        using var temp = TestTempDirectory.Create();
+        var (service, factory) = CreateService(accessLevel: level);
+
+        var result = await service.ExportDataAsync(
+            new DataExportRequest("test/DemoDB", query, Path.Combine(temp.DirectoryPath, "out.csv")), TestCt);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(SqlToAiError.SafetyCheckFailedCode, result.Error.Code);
+        Assert.Null(factory?.LastConnection);
+    }
+
     [Fact]
     public async Task ExportDataAsync_AdvancesPastLeadingEmptyResultSets()
     {

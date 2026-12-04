@@ -111,7 +111,7 @@ public sealed class QueryExecutionServiceAnonymizationTests
     {
         var options = new SqlToAiOptions().WithNamedServers(TestTargets.ServerAlias);
         options.Anonymizer.Enabled = true;
-        var factory = new MockQueryConnectionFactory(new MockQueryRowConfig("Ralf Huesing", Origin: new MockSchemaOrigin(BaseTableName: "FakeConsultants")));
+        var factory = new MockQueryConnectionFactory(new MockQueryRowConfig("Ralf Huesing", Origin: new MockSchemaOrigin(BaseTableName: "FakeConsultants", BaseColumnName: "Name")));
         var service = new QueryExecutionService(
             factory,
             new FakeQuerySafetyValidator(

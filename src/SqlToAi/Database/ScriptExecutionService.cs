@@ -18,6 +18,7 @@ internal sealed class ScriptExecutionService : IScriptExecutionService
     private readonly IDatabaseConnectionFactory _connectionFactory;
     private readonly IQuerySafetyValidator _querySafetyValidator;
     private readonly IQueryBatchExecutor _batchExecutor;
+    private readonly IQueryTokenResolver? _tokenResolver;
     private readonly DatabaseTargetResolver _targets;
     private readonly QueryExecutionOptions _options;
     private readonly ILogger<ScriptExecutionService> _logger;
@@ -27,11 +28,13 @@ internal sealed class ScriptExecutionService : IScriptExecutionService
         IQuerySafetyValidator querySafetyValidator,
         IQueryBatchExecutor batchExecutor,
         IOptions<SqlToAiOptions> options,
-        ILogger<ScriptExecutionService> logger)
+        ILogger<ScriptExecutionService> logger,
+        IQueryTokenResolver? tokenResolver = null)
     {
         _connectionFactory = connectionFactory;
         _querySafetyValidator = querySafetyValidator;
         _batchExecutor = batchExecutor;
+        _tokenResolver = tokenResolver;
         _targets = new DatabaseTargetResolver(options.Value);
         _options = options.Value.QueryExecution;
         _logger = logger;
@@ -56,6 +59,7 @@ internal sealed class ScriptExecutionService : IScriptExecutionService
         }
 
         ScriptTransactionMode mode = ScriptTransactionMode.NotStarted;
+        bool anonymized = false;
         try
         {
             ScriptPreflightResult preflight = await PreflightAsync(
@@ -69,6 +73,7 @@ internal sealed class ScriptExecutionService : IScriptExecutionService
             }
 
             QuerySafetyCheckResult safety = preflight.Safety!;
+            anonymized = safety.AccessLevel.RequiresAnonymization();
             mode = ResolveTransactionMode(safety, request.UseTransaction);
             ScriptExecutionOutcome outcome = mode == ScriptTransactionMode.ReadWriteProviderAutocommit
                 ? await ExecuteWithoutTransactionAsync(request, target, batches, safety, cancellationToken)
@@ -89,7 +94,7 @@ internal sealed class ScriptExecutionService : IScriptExecutionService
         }
         catch (Exception ex)
         {
-            return BuildUnexpectedFailureReport(request, target, batches, mode, ex);
+            return BuildUnexpectedFailureReport(request, target, batches, mode, anonymized, ex);
         }
     }
 
@@ -137,10 +142,11 @@ internal sealed class ScriptExecutionService : IScriptExecutionService
         DatabaseTargetContext target,
         IReadOnlyList<SqlBatch> batches,
         ScriptTransactionMode mode,
+        bool anonymized,
         Exception exception)
     {
         LogScriptFailed(_logger, target.QualifiedName, exception);
-        SqlToAiError error = SqlToAiErrorMapper.MapException(exception);
+        SqlToAiError error = SqlToAiErrorMapper.MapQueryException(exception, anonymized);
         return ScriptExecutionReportFactory.BuildReport(new ScriptExecutionReportInput(
             request.ScriptFile,
             target.QualifiedName,
@@ -285,9 +291,11 @@ internal sealed class ScriptExecutionService : IScriptExecutionService
             if (!rollbackAttempted)
                 await DatabaseCleanup.RollbackAsync(transaction, _options.CommandTimeoutSeconds, _logger, preservePrimaryFailure: true).ConfigureAwait(false);
             LogScriptFailed(_logger, target.QualifiedName, ex);
+            SqlToAiError mapped = SqlToAiErrorMapper.MapQueryException(ex, safety.AccessLevel.RequiresAnonymization());
             IReadOnlyList<ScriptBatchReport> reports = outcome?.Batches
-                ?? ScriptExecutionReportFactory.BuildFailureBatches(batches, null, SqlToAiError.QueryError(ex.Message));
-            return new ScriptExecutionOutcome(reports, SqlToAiErrorMapper.MapException(ex));
+                ?? ScriptExecutionReportFactory.BuildFailureBatches(
+                    batches, null, safety.AccessLevel.RequiresAnonymization() ? mapped : SqlToAiError.QueryError(ex.Message));
+            return new ScriptExecutionOutcome(reports, mapped);
         }
     }
 
@@ -341,10 +349,15 @@ internal sealed class ScriptExecutionService : IScriptExecutionService
         CancellationToken cancellationToken)
     {
         var executions = new List<QueryExecutionResult>(batch.RepeatCount);
+        // Same order as the single-query path: tokens are resolved after the safety preflight and only on anonymized
+        // targets; the report keeps the original batch text so resolved values never reach the response.
+        string executableText = context.ExecutionArgs.Anonymize && _tokenResolver is not null
+            ? _tokenResolver.ResolveTokens(batch.Text, context.ExecutionArgs.Target)
+            : batch.Text;
         QueryBatchExecutionArgs args = context.ExecutionArgs with
         {
-            Query = batch.Text,
-            Anonymize = context.ExecutionArgs.Anonymize && !SqlColumnReferenceDetector.IsColumnIndependent(batch.Text)
+            Query = executableText,
+            Anonymize = context.ExecutionArgs.Anonymize && !SqlColumnReferenceDetector.IsColumnIndependent(executableText)
         };
         try
         {
@@ -385,7 +398,7 @@ internal sealed class ScriptExecutionService : IScriptExecutionService
         {
             await RollbackFailedBatchAsync(context).ConfigureAwait(false);
             LogScriptFailed(_logger, context.ExecutionArgs.Target.QualifiedName, ex);
-            return new BatchExecutionOutcome(executions, SqlToAiErrorMapper.MapException(ex));
+            return new BatchExecutionOutcome(executions, SqlToAiErrorMapper.MapQueryException(ex, context.ExecutionArgs.Anonymize));
         }
     }
 

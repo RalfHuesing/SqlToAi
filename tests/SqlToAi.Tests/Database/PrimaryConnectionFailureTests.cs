@@ -201,7 +201,8 @@ public sealed class PrimaryConnectionFailureTests
             Script = new ScriptExecutionService(Factory, safety, query, options, _loggers.CreateLogger<ScriptExecutionService>());
             var dependencies = new QueryExecutionDependencies(Factory, safety, options);
             var performance = new PerformanceMeasurementService(dependencies, _loggers.CreateLogger<PerformanceMeasurementService>());
-            var comparison = new QueryComparisonService(dependencies, _loggers.CreateLogger<QueryComparisonService>());
+            var comparison = new QueryComparisonService(
+                dependencies, AnonymizationTestHelper.Dependencies(options), _loggers.CreateLogger<QueryComparisonService>());
             var analysis = new DatabaseAnalysisServices(performance, comparison,
                 new OptimizationBenchmarkService(comparison, performance, options),
                 new IndexSuggestionService(Factory, access, options, _loggers.CreateLogger<IndexSuggestionService>()));

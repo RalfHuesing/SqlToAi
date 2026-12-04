@@ -9,6 +9,7 @@ using SqlToAi.Anonymization;
 using SqlToAi.Configuration;
 using SqlToAi.Domain;
 using SqlToAi.Mcp;
+using SqlToAi.Security;
 
 namespace SqlToAi.Database;
 
@@ -24,6 +25,8 @@ public sealed partial class QueryExecutionService : IQueryExecutionService, IQue
             LogLevel.Error,
             new EventId(1, "QueryFailed"),
             "Query execution failed for database {Database}. Query: {Query}");
+
+    private static readonly ReadOnlyGuard ReadOnlyClassifier = new();
 
     private readonly IDatabaseConnectionFactory _connectionFactory;
     private readonly IQuerySafetyValidator _querySafetyValidator;
@@ -87,6 +90,13 @@ public sealed partial class QueryExecutionService : IQueryExecutionService, IQue
         }
         var accessLevel = safetyResult.Value.AccessLevel;
         var writeAllowed = safetyResult.Value.IsWriteAllowed;
+
+        // Write-capable levels keep caller transaction control; the @@TRANCOUNT check below stays as defence in depth
+        // for control flow that text analysis cannot see (dynamic SQL, procedures, triggers).
+        if (!writeAllowed && SqlExecutionControlGuard.ValidateRolledBackQuery(query) is { } controlError)
+        {
+            return controlError;
+        }
 
         int effectiveLimit = requestedRowLimit.HasValue
             ? Math.Min(requestedRowLimit.Value, _options.MaxRowLimit)
@@ -168,16 +178,9 @@ public sealed partial class QueryExecutionService : IQueryExecutionService, IQue
         catch (Exception ex)
         {
             LogQueryFailed(_logger, target.QualifiedName, query, ex);
-            string? anonymizedMessage = anonymize ? BuildAnonymizedQueryErrorMessage(ex) : null;
-            return SqlToAiErrorMapper.MapException(ex, anonymizedMessage);
+            return SqlToAiErrorMapper.MapQueryException(ex, anonymize);
         }
     }
-
-    private static string BuildAnonymizedQueryErrorMessage(Exception ex) => ex switch
-    {
-        SqlException sqlEx => $"(SQL error {sqlEx.Number}) the query failed during execution. Check syntax and column types; see server-side logs for details.",
-        _ => "the query failed during execution.",
-    };
 
     Task<Result<QueryExecutionResult>> IQueryBatchExecutor.ExecuteBatchAsync(
         QueryBatchExecutionArgs args,
@@ -209,7 +212,10 @@ public sealed partial class QueryExecutionService : IQueryExecutionService, IQue
         }
         try
         {
-            await EnableOptionsAsync(args.Connection, transaction, args.RowLimit, cancellationToken);
+            // One row beyond the limit proves truncation without returning it. Statements that may modify data keep the
+            // exact limit: SET ROWCOUNT also caps the rows they affect, so probing would change what they write.
+            bool probeTruncation = args.RowLimit < int.MaxValue && ReadOnlyClassifier.IsQuerySafe(args.Query);
+            await EnableOptionsAsync(args.Connection, transaction, probeTruncation ? args.RowLimit + 1 : args.RowLimit, cancellationToken);
 
             var stopwatch = System.Diagnostics.Stopwatch.StartNew();
 
@@ -225,6 +231,7 @@ public sealed partial class QueryExecutionService : IQueryExecutionService, IQue
             int recordsAffected;
             var tracker = new RowAnonymizationTracker();
             bool executionFailed = false;
+            bool truncated = false;
 
             try
             {
@@ -242,13 +249,18 @@ public sealed partial class QueryExecutionService : IQueryExecutionService, IQue
                         var anonCtx = await ResolveAnonymizationContextAsync(
                             reader, columns, args.Anonymize, args.Target, args.LoginLevel, cancellationToken);
 
-                        while (rowCount < args.RowLimit && await reader.ReadAsync(cancellationToken))
+                        while ((rowCount < args.RowLimit || probeTruncation) && await reader.ReadAsync(cancellationToken))
                         {
+                            if (rowCount >= args.RowLimit)
+                            {
+                                truncated = true;
+                                break;
+                            }
                             AppendSerializedRow(sb, reader, columns, anonCtx, tracker);
                             rowCount++;
                         }
                     }
-                    while ((rowCount < args.RowLimit || !hasResultSet) && await reader.NextResultAsync(cancellationToken));
+                    while (!truncated && (probeTruncation || rowCount < args.RowLimit || !hasResultSet) && await reader.NextResultAsync(cancellationToken));
                 }
                 // ADO.NET exposes the final affected count on the reader, after disposal.
                 recordsAffected = reader.RecordsAffected;
@@ -268,16 +280,20 @@ public sealed partial class QueryExecutionService : IQueryExecutionService, IQue
 
             var (cpu, _, logical, _, _, _) = PerformanceMetricsCalculator.ParseRunMessages(messages);
 
+            string effectiveMode = args.Anonymize && _tokenizationOptions.IsUsable
+                ? AnonymizationMode.Tokenization
+                : _anonymizationMode;
+
             if (rowCount == 0)
             {
-                return new QueryExecutionResult("[]", false, Array.Empty<string>(), _anonymizationMode, ElapsedMs: stopwatch.ElapsedMilliseconds, RowCount: 0, CpuTimeMs: cpu, LogicalReads: logical)
-                { HasResultSet = hasResultSet, RecordsAffected = recordsAffected };
+                return new QueryExecutionResult("[]", false, Array.Empty<string>(), effectiveMode, ElapsedMs: stopwatch.ElapsedMilliseconds, RowCount: 0, CpuTimeMs: cpu, LogicalReads: logical)
+                { HasResultSet = hasResultSet, RecordsAffected = recordsAffected, Truncated = truncated, RowLimit = args.RowLimit };
             }
 
             return new QueryExecutionResult(
-                sb.ToString().TrimEnd(), tracker.WasAnonymized, tracker.AnonymizedColumns, _anonymizationMode, tracker.SearchableTokenColumns,
+                sb.ToString().TrimEnd(), tracker.WasAnonymized, tracker.AnonymizedColumns, effectiveMode, tracker.SearchableTokenColumns,
                 ElapsedMs: stopwatch.ElapsedMilliseconds, RowCount: rowCount, CpuTimeMs: cpu, LogicalReads: logical)
-            { HasResultSet = hasResultSet, RecordsAffected = recordsAffected };
+            { HasResultSet = hasResultSet, RecordsAffected = recordsAffected, Truncated = truncated, RowLimit = args.RowLimit };
         }
         finally
         {

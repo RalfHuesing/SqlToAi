@@ -349,7 +349,8 @@ internal sealed class FakeSchemaService : ISchemaService
 
 internal sealed class FakeQueryExecutionService(
     bool fail = false, bool wasAnonymized = false, bool withSearchableTokens = false,
-    long cpuTimeMs = 0, long logicalReads = 0, bool validateTarget = false) : IQueryExecutionService
+    long cpuTimeMs = 0, long logicalReads = 0, bool validateTarget = false,
+    int? truncatedAt = null, string anonymizationMode = "ScramblePattern") : IQueryExecutionService
 {
     private static readonly string[] AnonymizedColumnsSample = new[] { "FirstName", "Email" };
     private static readonly string[] SearchableTokenColumnsSample = new[] { "Email" };
@@ -380,11 +381,15 @@ internal sealed class FakeQueryExecutionService(
         }
 
         var result = wasAnonymized
-            ? new QueryExecutionResult("{\"Col\":1}", true, AnonymizedColumnsSample, "ScramblePattern", CpuTimeMs: cpuTimeMs, LogicalReads: logicalReads)
+            ? new QueryExecutionResult("{\"Col\":1}", true, AnonymizedColumnsSample, anonymizationMode, CpuTimeMs: cpuTimeMs, LogicalReads: logicalReads)
             {
                 SearchableTokenColumns = withSearchableTokens ? SearchableTokenColumnsSample : Array.Empty<string>()
             }
-            : new QueryExecutionResult("{\"Col\":1}", false, Array.Empty<string>(), "ScramblePattern", CpuTimeMs: cpuTimeMs, LogicalReads: logicalReads);
+            : new QueryExecutionResult("{\"Col\":1}", false, Array.Empty<string>(), anonymizationMode, CpuTimeMs: cpuTimeMs, LogicalReads: logicalReads)
+            {
+                Truncated = truncatedAt.HasValue,
+                RowLimit = truncatedAt ?? 0
+            };
 
         return Task.FromResult(Result<QueryExecutionResult>.Success(result));
     }

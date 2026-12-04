@@ -50,7 +50,7 @@ public sealed class QueryExecutionServiceBatchTests
         Assert.Equal(2, factory.ExecutedReaderCommands.Count);
         Assert.All(factory.ExecutedReaderCommands, command => Assert.Same(transaction, command.Transaction));
         Assert.All(factory.ExecutedReaderCommands, command => Assert.Equal(7, command.Parameters["@Id"].Value));
-        Assert.Contains(factory.ExecutedNonQueryCommands, command => command == "SET ROWCOUNT 2");
+        Assert.Contains(factory.ExecutedNonQueryCommands, command => command == "SET ROWCOUNT 3");
         Assert.Equal(2, factory.ExecutedNonQueryCommands.Count(command => command == "SET ROWCOUNT 0"));
         Assert.Equal(0, transaction.CommitCount);
         Assert.Equal(0, transaction.RollbackCount);
@@ -92,7 +92,9 @@ public sealed class QueryExecutionServiceBatchTests
         Assert.Single(factory.ExecutedReaderCommands);
         Assert.Null(factory.ExecutedReaderCommands[0].Transaction);
         Assert.Equal(7, factory.ExecutedReaderCommands[0].Parameters["@Id"].Value);
-        Assert.Contains(factory.ExecutedNonQueryCommands, command => command == "SET ROWCOUNT 2");
+        Assert.Contains(factory.ExecutedNonQueryCommands, command => command == "SET ROWCOUNT 3");
         Assert.Equal(1, factory.ExecutedNonQueryCommands.Count(command => command == "SET ROWCOUNT 0"));
+        Assert.True(result.Value.Truncated);
+        Assert.Equal(2, result.Value.RowLimit);
     }
 }

@@ -32,6 +32,70 @@ public sealed class QueryExecutionServiceTransactionTests
         Assert.Null(factory.LastConnection);
     }
 
+    [Theory]
+    [InlineData(AccessLevel.ReadOnly, "BEGIN TRAN")]
+    [InlineData(AccessLevel.ReadOnly, "BEGIN TRANSACTION")]
+    [InlineData(AccessLevel.ReadOnly, "COMMIT")]
+    [InlineData(AccessLevel.ReadOnly, "ROLLBACK TRAN")]
+    [InlineData(AccessLevel.ReadOnly, "SAVE TRAN sp1")]
+    [InlineData(AccessLevel.ReadOnlyAnonymized, "BEGIN TRAN")]
+    [InlineData(AccessLevel.ReadOnlyAnonymized, "ROLLBACK")]
+    [InlineData(AccessLevel.ReadOnlyAnonymized, "SET IMPLICIT_TRANSACTIONS ON")]
+    public async Task ExecuteQueryAsync_ShouldRejectCallerTransactionControl_BeforeOpeningAConnection_OnReadLevels(AccessLevel level, string query)
+    {
+        var options = new SqlToAiOptions().WithNamedServers(TestTargets.ServerAlias);
+        var factory = new MockQueryConnectionFactory();
+        var service = new QueryExecutionService(
+            factory,
+            new FakeQuerySafetyValidator(new QuerySafetyCheckResult(level, IsWriteAllowed: false)),
+            new AnonymizationDependencies(new Anonymizer(Options.Create(options), new TokenVault())),
+            Options.Create(options), NullLogger<QueryExecutionService>.Instance);
+
+        var result = await service.ExecuteQueryAsync(TestConstants.QualifiedDatabaseName, query, null, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(SqlToAiError.SafetyCheckFailedCode, result.Error.Code);
+        Assert.Contains("transaction", result.Error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(factory.LastConnection);
+    }
+
+    [Theory]
+    [InlineData("SELECT 'BEGIN TRAN' AS Text")]
+    [InlineData("SELECT 1 /* COMMIT */")]
+    public async Task ExecuteQueryAsync_ShouldNotTreatLiteralsOrCommentsAsTransactionControl(string query)
+    {
+        var options = new SqlToAiOptions().WithNamedServers(TestTargets.ServerAlias);
+        var factory = new MockQueryConnectionFactory();
+        var service = new QueryExecutionService(
+            factory,
+            new FakeQuerySafetyValidator(new QuerySafetyCheckResult(AccessLevel.ReadOnly, IsWriteAllowed: false)),
+            new AnonymizationDependencies(new Anonymizer(Options.Create(options), new TokenVault())),
+            Options.Create(options), NullLogger<QueryExecutionService>.Instance);
+
+        var result = await service.ExecuteQueryAsync(TestConstants.QualifiedDatabaseName, query, null, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsSuccess);
+    }
+
+    [Theory]
+    [InlineData(AccessLevel.ReadWrite)]
+    [InlineData(AccessLevel.ReadWriteAnonymized)]
+    public async Task ExecuteQueryAsync_ShouldKeepAllowingTransactionControl_OnWriteCapableLevels(AccessLevel level)
+    {
+        var options = new SqlToAiOptions().WithNamedServers(TestTargets.ServerAlias);
+        var factory = new MockQueryConnectionFactory();
+        var service = new QueryExecutionService(
+            factory,
+            new FakeQuerySafetyValidator(new QuerySafetyCheckResult(level, IsWriteAllowed: true)),
+            new AnonymizationDependencies(new Anonymizer(Options.Create(options), new TokenVault())),
+            Options.Create(options), NullLogger<QueryExecutionService>.Instance);
+
+        var result = await service.ExecuteQueryAsync(TestConstants.QualifiedDatabaseName, "BEGIN TRAN", null, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(factory.LastConnection);
+    }
+
     // Defense in depth independent of any keyword: a changed @@TRANCOUNT after execution must fail the query.
     [Fact]
     public async Task ExecuteQueryAsync_ShouldRejectResult_WhenTransactionStateChangedDuringExecution()

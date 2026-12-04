@@ -166,6 +166,7 @@ internal static class Program
             sp.GetRequiredService<IOptions<SqlToAiOptions>>()));
         services.AddSingleton<IQueryComparisonService>(sp => new QueryComparisonService(
             sp.GetRequiredService<QueryExecutionDependencies>(),
+            sp.GetRequiredService<AnonymizationDependencies>(),
             sp.GetRequiredService<ILogger<QueryComparisonService>>()));
         services.AddSingleton<IPerformanceMeasurementService>(sp => new PerformanceMeasurementService(
             sp.GetRequiredService<QueryExecutionDependencies>(),

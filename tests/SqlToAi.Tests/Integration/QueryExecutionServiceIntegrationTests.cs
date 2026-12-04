@@ -224,6 +224,38 @@ public sealed class QueryExecutionServiceIntegrationTests
         Assert.Equal(SqlToAiError.QueryErrorCode, result.Error.Code);
     }
 
+    [Theory]
+    [InlineData(2, true, 2)]
+    [InlineData(3, false, 3)]
+    [InlineData(4, false, 3)]
+    public async Task ExecuteQueryAsync_ReportsTruncation_AgainstARealServer(int limit, bool truncated, int rows)
+    {
+        var service = BuildExecutionServiceWithOptions(_fx.Options, new FakeAccessLevelProvider(AccessLevel.ReadOnly));
+
+        var result = await service.ExecuteQueryAsync(
+            _target, "SELECT n FROM (VALUES (1), (2), (3)) AS v(n)", limit, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsSuccess, IntegrationAssertions.FormatFailure(result));
+        Assert.Equal(truncated, result.Value.Truncated);
+        Assert.Equal(rows, result.Value.RowCount);
+        Assert.Equal(rows, CountNonEmptyLines(result.Value.Data));
+    }
+
+    [Theory]
+    [InlineData(AccessLevel.ReadOnly, "BEGIN TRAN")]
+    [InlineData(AccessLevel.ReadOnlyAnonymized, "BEGIN TRANSACTION")]
+    [InlineData(AccessLevel.ReadOnlyAnonymized, "COMMIT")]
+    [InlineData(AccessLevel.ReadOnly, "ROLLBACK")]
+    public async Task ExecuteQueryAsync_RejectsCallerTransactionControlBeforeExecution_OnReadLevels(AccessLevel level, string query)
+    {
+        var service = BuildExecutionServiceWithOptions(_fx.Options, new FakeAccessLevelProvider(level));
+
+        var result = await service.ExecuteQueryAsync(_target, query, null, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(SqlToAiError.SafetyCheckFailedCode, result.Error.Code);
+    }
+
     private SqlToAi.Configuration.SqlToAiOptions CloneOptions() => new()
     {
         Servers = _fx.Options.Servers,

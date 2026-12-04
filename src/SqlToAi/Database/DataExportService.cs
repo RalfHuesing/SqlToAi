@@ -137,6 +137,11 @@ public sealed class DataExportService : IDataExportService
                 "The query contains mutating SQL statements (e.g. INSERT, UPDATE, DELETE, MERGE, DDL, EXEC) and was rejected because sql_export_data is strictly read-only.");
         }
 
+        if (SqlExecutionControlGuard.ValidateRolledBackQuery(request.Query) is { } controlError)
+        {
+            return controlError;
+        }
+
         bool anonymize = safetyResult.Value.AccessLevel.RequiresAnonymization();
         string effectiveQuery = anonymize && _queryTokenResolver != null
             ? _queryTokenResolver.ResolveTokens(request.Query, target)
@@ -352,8 +357,7 @@ public sealed class DataExportService : IDataExportService
             }
 
             LogExportFailed(_logger, target.QualifiedName, query, ex);
-            string? anonymizedMessage = anonymize ? BuildAnonymizedQueryErrorMessage(ex) : null;
-            return SqlToAiErrorMapper.MapException(ex, anonymizedMessage);
+            return SqlToAiErrorMapper.MapQueryException(ex, anonymize);
         }
         finally
         {
@@ -421,12 +425,6 @@ public sealed class DataExportService : IDataExportService
 
         return "string";
     }
-
-    private static string BuildAnonymizedQueryErrorMessage(Exception ex) => ex switch
-    {
-        SqlException sqlEx => $"(SQL error {sqlEx.Number}) the query failed during execution. Check syntax and column types; see server-side logs for details.",
-        _ => "the query failed during execution.",
-    };
 
     private static void CleanupTempFile(string tempPath)
     {

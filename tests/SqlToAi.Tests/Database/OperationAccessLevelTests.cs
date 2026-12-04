@@ -62,6 +62,7 @@ public sealed class OperationAccessLevelTests
             new QuerySafetyCheckResult(AccessLevel.ReadOnlyAnonymized, false));
         var service = new QueryComparisonService(
             new QueryExecutionDependencies(factory, validator, Options.Create(options)),
+            AnonymizationTestHelper.Dependencies(Options.Create(options)),
             NullLogger<QueryComparisonService>.Instance);
 
         var result = await service.CompareQueriesAsync(
@@ -82,6 +83,7 @@ public sealed class OperationAccessLevelTests
         var validator = new SequencedValidator(new QuerySafetyCheckResult(AccessLevel.ReadOnlyAnonymized, false));
         var service = new QueryComparisonService(
             new QueryExecutionDependencies(factory, validator, Options.Create(options)),
+            AnonymizationTestHelper.Dependencies(Options.Create(options)),
             NullLogger<QueryComparisonService>.Instance);
 
         await service.CompareQueriesAsync(

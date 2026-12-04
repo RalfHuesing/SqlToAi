@@ -70,7 +70,7 @@ public sealed class AnalysisTargetIsolationTests
         var dependencies = new QueryExecutionDependencies(factory, safetyValidator, bound);
 
         var perf = new PerformanceMeasurementService(dependencies, NullLogger<PerformanceMeasurementService>.Instance);
-        var comp = new QueryComparisonService(dependencies, NullLogger<QueryComparisonService>.Instance);
+        var comp = new QueryComparisonService(dependencies, AnonymizationTestHelper.Dependencies(bound), NullLogger<QueryComparisonService>.Instance);
         var bench = new OptimizationBenchmarkService(comp, perf, bound);
         var idx = new IndexSuggestionService(factory, accessProvider, bound, NullLogger<IndexSuggestionService>.Instance);
 

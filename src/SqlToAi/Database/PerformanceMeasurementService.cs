@@ -94,7 +94,7 @@ public sealed class PerformanceMeasurementService : IPerformanceMeasurementServi
         catch (Exception ex)
         {
             LogMeasurementFailed(_logger, target.QualifiedName, ex);
-            return SqlToAiErrorMapper.MapException(ex);
+            return SqlToAiErrorMapper.MapQueryException(ex, safetyResult.Value.AccessLevel.RequiresAnonymization());
         }
     }
 

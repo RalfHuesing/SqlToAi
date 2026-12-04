@@ -121,6 +121,7 @@ public sealed class OptimizationBenchmarkServiceTests
                 new ValidationMockConnectionFactory(),
                 FakeQuerySafetyValidator.Create(isAllowed: true, accessLevel: AccessLevel.ReadOnly),
                 Options.Create(options)),
+            AnonymizationTestHelper.Dependencies(Options.Create(options)),
             NullLogger<QueryComparisonService>.Instance);
         var performance = new FakePerfService(
             new PerformanceMetrics(100, 120, 500, 0, 0),

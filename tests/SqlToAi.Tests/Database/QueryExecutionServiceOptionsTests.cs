@@ -118,7 +118,7 @@ public sealed class QueryExecutionServiceOptionsTests
         var result = await service.ExecuteQueryAsync(TestConstants.QualifiedDatabaseName, "SELECT 1", 7, TestContext.Current.CancellationToken);
 
         Assert.True(result.IsSuccess);
-        Assert.Contains(factory.ExecutedNonQueryCommands, c => string.Equals(c, "SET ROWCOUNT 7", StringComparison.Ordinal));
+        Assert.Contains(factory.ExecutedNonQueryCommands, c => string.Equals(c, "SET ROWCOUNT 8", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public sealed class QueryExecutionServiceOptionsTests
         var result = await service.ExecuteQueryAsync(TestConstants.QualifiedDatabaseName, "SELECT 1", null, TestContext.Current.CancellationToken);
 
         Assert.True(result.IsSuccess);
-        Assert.Contains(factory.ExecutedNonQueryCommands, c => string.Equals(c, "SET ROWCOUNT 42", StringComparison.Ordinal));
+        Assert.Contains(factory.ExecutedNonQueryCommands, c => string.Equals(c, "SET ROWCOUNT 43", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public sealed class QueryExecutionServiceOptionsTests
         var result = await service.ExecuteQueryAsync(TestConstants.QualifiedDatabaseName, "SELECT 1", null, TestContext.Current.CancellationToken);
 
         Assert.True(result.IsSuccess);
-        int setRowCountIndex = factory.ExecutedNonQueryCommands.IndexOf("SET ROWCOUNT 5");
+        int setRowCountIndex = factory.ExecutedNonQueryCommands.IndexOf("SET ROWCOUNT 6");
         int resetIndex = factory.ExecutedNonQueryCommands.IndexOf("SET ROWCOUNT 0");
         Assert.True(setRowCountIndex >= 0, "SET ROWCOUNT {limit} was not issued.");
         Assert.True(resetIndex > setRowCountIndex, "SET ROWCOUNT 0 reset must come after SET ROWCOUNT {limit}.");

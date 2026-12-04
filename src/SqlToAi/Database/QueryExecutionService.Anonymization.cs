@@ -59,7 +59,21 @@ public sealed partial class QueryExecutionService
             return new AnonymizationContext(false, null, null, false, target);
         }
 
-        var columnOrigins = GetColumnOrigins(reader);
+        return await ResolveAnonymizationContextAsync(
+            GetColumnOrigins(reader), columns, target, loginLevel, ruleProvider, useTokenization, cancellationToken).ConfigureAwait(false);
+    }
+
+    // Origins can come from a different reader than the one that yields the rows (query comparison reads origins
+    // from each source query and the rows from a set-operation query); columns index into columnOrigins by ordinal.
+    internal static async Task<AnonymizationContext> ResolveAnonymizationContextAsync(
+        ColumnOrigin?[] columnOrigins,
+        ResultColumn[] columns,
+        DatabaseTargetContext target,
+        AccessLevel loginLevel,
+        IAnonymizationRuleProvider? ruleProvider,
+        bool useTokenization,
+        CancellationToken cancellationToken)
+    {
         bool[]? centralExclusions = ruleProvider != null
             ? await ResolveCentralExclusionsAsync(ruleProvider, target, loginLevel, columns, columnOrigins, cancellationToken).ConfigureAwait(false)
             : null;
@@ -146,13 +160,25 @@ public sealed partial class QueryExecutionService
 
         if (anonymizedValue != strVal)
         {
-            // Deliberately reports the alias (columnName), not the origin column: the alias is the JSON key
-            // the AI sees in the result. Only the exclusion decision above is origin-based.
-            string qualifiedName = string.IsNullOrEmpty(tableName) ? columnName : $"{tableName}.{columnName}";
-            tracker.RecordAnonymizedColumn(qualifiedName, anonCtx.UseTokenization);
+            tracker.RecordAnonymizedColumn(FormatColumnLabel(columnName, origin), anonCtx.UseTokenization);
         }
 
         return anonymizedValue;
+    }
+
+    // The output name is the JSON key the AI sees. It is qualified only when the reader resolved both base table and
+    // base column, because the label doubles as the target of a proposed exclusion rule; a differing base column is
+    // named explicitly so an alias is never mistaken for a column of the table.
+    internal static string FormatColumnLabel(string outputName, ColumnOrigin? origin)
+    {
+        if (origin is not { TableName: { } table, ColumnName: { } baseColumn })
+        {
+            return outputName;
+        }
+
+        return string.Equals(baseColumn, outputName, StringComparison.OrdinalIgnoreCase)
+            ? $"{table}.{outputName}"
+            : $"{table}.{baseColumn} (as {outputName})";
     }
 
     private object? AnonymizeCell(

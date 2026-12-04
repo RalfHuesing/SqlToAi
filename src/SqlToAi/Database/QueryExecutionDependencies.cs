@@ -13,6 +13,7 @@ internal sealed class QueryExecutionDependencies
         ConnectionFactory = connectionFactory;
         QuerySafetyValidator = querySafetyValidator;
         QueryExecutionOptions = options.Value.QueryExecution;
+        TokenizationOptions = options.Value.Anonymizer.Tokenization;
         TargetResolver = new DatabaseTargetResolver(options.Value);
     }
 
@@ -21,6 +22,8 @@ internal sealed class QueryExecutionDependencies
     internal IQuerySafetyValidator QuerySafetyValidator { get; }
 
     internal QueryExecutionOptions QueryExecutionOptions { get; }
+
+    internal TokenizationOptions TokenizationOptions { get; }
 
     internal DatabaseTargetResolver TargetResolver { get; }
 }

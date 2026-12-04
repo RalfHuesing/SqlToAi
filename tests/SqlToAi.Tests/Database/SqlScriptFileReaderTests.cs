@@ -207,6 +207,38 @@ public sealed class SqlScriptFileReaderTests : IDisposable
         AssertSuccess(result, expectedText, filePath, "Windows-ANSI");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Read_ShouldPreserveTokenDelimiters_ForUtf8WithAndWithoutBom(bool withBom)
+    {
+        const string expectedText = "SELECT 1 WHERE Name = '§§§T13§§§';";
+        string filePath = Path.Combine(_tempDirectory, withBom ? "token-bom.sql" : "token-nobom.sql");
+        File.WriteAllBytes(filePath, new UTF8Encoding(encoderShouldEmitUTF8Identifier: withBom).GetPreamble()
+            .Concat(Encoding.UTF8.GetBytes(expectedText)).ToArray());
+
+        Result<SqlScriptFile> result = SqlScriptFileReader.Read(filePath, CreateOptions());
+
+        AssertSuccess(result, expectedText, filePath, "UTF-8");
+        Assert.Equal(6, result.Value.Text.Count(character => character == '§'));
+    }
+
+    [Fact]
+    public void Read_ShouldPreserveTokenDelimiters_ForWindows1252EncodedFile()
+    {
+        Assert.SkipUnless(CultureInfo.CurrentCulture.TextInfo.ANSICodePage == 1252, "The ANSI fallback uses the host code page.");
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        const string expectedText = "SELECT 1 WHERE Name = '§§§T13§§§';";
+        string filePath = Path.Combine(_tempDirectory, "token-1252.sql");
+        File.WriteAllBytes(filePath, Encoding.GetEncoding(1252).GetBytes(expectedText));
+
+        Result<SqlScriptFile> result = SqlScriptFileReader.Read(filePath, CreateOptions());
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("Windows-ANSI", result.Value.EncodingName);
+        Assert.Equal(expectedText, result.Value.Text);
+    }
+
     private static QueryExecutionOptions CreateOptions(long maxFileSizeBytes = 10_485_760L)
     {
         return new QueryExecutionOptions { MaxScriptFileSizeBytes = maxFileSizeBytes };

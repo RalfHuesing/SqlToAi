@@ -99,7 +99,7 @@ public sealed class QueryValidationService : IQueryValidationService
         catch (Exception ex)
         {
             LogValidationFailed(_logger, target.QualifiedName, query, ex);
-            return SqlToAiErrorMapper.MapException(ex);
+            return SqlToAiErrorMapper.MapQueryException(ex, safetyResult.Value.AccessLevel.RequiresAnonymization());
         }
     }
 

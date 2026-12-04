@@ -76,6 +76,13 @@ including nested statements. Comments and string literals do not trigger
 rejection. Unparseable batches fail before execution. Write-capable autocommit
 modes still permit caller transaction control.
 
+`sql_execute_query` applies the same preflight on `ReadOnlyAnonymized` and
+`ReadOnly`: caller `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVE TRANSACTION` and
+`SET IMPLICIT_TRANSACTIONS` fail with `SQL-AI-0104` before a connection opens,
+instead of being noticed only by the post-execution transaction-count check, which
+stays in place. Write levels keep their behavior for single queries.
+`sql_export_data` applies it on every level because it always rolls back.
+
 Atomicity requires all executed code to preserve the server-managed transaction.
 Procedures, dynamic SQL and triggers can contain transaction control that
 caller-text analysis cannot inspect; these remain supported in write-capable
@@ -90,7 +97,7 @@ Query and script execution, validation, comparison, performance measurement, and
 
 ## String masking and tokenization
 
-Query, script, and data export result masking applies to `ReadOnlyAnonymized` and
+Query, script, data export, comparison and benchmark result masking applies to `ReadOnlyAnonymized` and
 `ReadWriteAnonymized` with `Anonymizer.Enabled=true`, except columns excluded by a
 matching central rule. Exclusion matching uses the reader's resolved base schema,
 table and column; output aliases do not change the source-column decision. An
@@ -120,7 +127,23 @@ column aliases, escaped identifier delimiters and nested block comments, as well
 as unknown tokens. Unparseable input remains unchanged. Tokens can be reused with
 `=`, `IN` or `LIKE`; token fragments do not preserve the original value
 relationship. Unknown tokens are ordinary literal text and can match real stored
-text. Do not assume substitution for parameter values or every analysis tool.
+text. `sql_execute_file` resolves tokens per batch with the same resolver and
+target scope; the report keeps the original text. Comparison, benchmark,
+performance and validation inputs do not resolve tokens. Do not assume
+substitution for parameter values or every analysis tool.
+
+`sql_compare_queries` and the comparison embedded in `sql_benchmark_optimization`
+mask difference samples with the same origin analysis, exclusion rules and
+tokenization as query results. Because the `EXCEPT` queries carry no resolvable
+origins, each direction uses the source-column origins of its own source query;
+unknown origins stay masked. The result reports `was_anonymized` and
+`anonymized_columns`.
+
+Error messages follow one policy: on both anonymized levels, `SQL-AI-0102`
+messages are generic and carry only the SQL Server error number, because server
+text can quote data values. Non-anonymized levels return the raw message. This
+covers validation, execution, script, export, comparison, benchmark and
+performance measurement.
 
 The context-aware token paths scope token storage, issuance and resolution by the canonical server alias plus the exact raw database name, compared ordinally. Identical plaintext in different targets yields different tokens that cannot be resolved through the other target. Every token text has exactly one immutable owner scope for the process lifetime, covering minted and explicitly stored tokens: an explicit store that tries to bind a token owned by one target to another fails instead of rebinding, and minted identifiers never reuse a text reserved by a store, so token IDs cannot collide across scopes. A foreign or unknown token stays literal SQL text. Within one target, the same plaintext reuses the same token and re-storing overwrites the remembered value.
 
@@ -148,7 +171,7 @@ The primary connection-open boundary discards raw provider messages and inner ex
 - `sql_export_schema` deliberately persists raw schema/DDL documentation on the server filesystem, potentially in many large files. Database policy applies, including `SchemaOnly`; the process also needs filesystem write permission. Fully qualified Windows drive/UNC paths are accepted without an export-root sandbox. The caller needs access to the output filesystem. Paths must be absent/empty and writes use exclusive creation. Failed/cancelled output is retained, including incomplete files; use a new or manually emptied destination unless only an empty root remains. No data export, automatic cleanup or additional sanitization is performed. See [export parameters and outcomes](tools.md#schema-export).
 - `sql_export_data` streams query results directly to the server filesystem in CSV or JSONL format. It requires an absolute Windows drive-rooted or UNC file path. Unlike `sql_execute_query`, raw rows do not enter the MCP context window; only compact metadata is returned. It enforces strict read-only execution even on write-capable access levels, rolls back all transactions, rejects `SchemaOnly`, respects overwrite protection (`SQL-AI-0114`), applies string masking or token resolution on anonymized targets, and cleans up its temporary write file immediately on failure or cancellation.
 - Numeric identifiers, dates, binary values and other non-string columns are not masked.
-- Schema/DDL text is raw. Comparison returns raw difference samples; benchmark results embed them. Plan warnings, SQL literals, errors, logs and metadata can contain sensitive information.
+- Schema/DDL text is raw. Comparison and benchmark difference samples are raw on non-anonymized levels and masked on anonymized levels. Plan warnings, SQL literals, logs and metadata, and errors on non-anonymized levels, can contain sensitive information.
 - Deterministic masks and tokens reveal repeated values. Cleartext exposed elsewhere can be correlated with protected values. These mechanisms do not guarantee anonymity or PII removal.
 - The access check covers the requested database. It does not sandbox every cross-database reference, synonym, linked server or SQL Server object. Such references run with the permissions of the level login that connects, not with those of the level SqlToAi applied to the other database. Restrict each login accordingly.
 - SQL Server error messages that reach the tool results and logs can contain login, user or principal names, for example in permission errors (`The SELECT permission was denied ... user 'SqlToAiReadOnly'`). Choose login names that are safe to show to the model provider.
