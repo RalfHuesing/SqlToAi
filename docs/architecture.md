@@ -25,21 +25,23 @@ The named-server architecture resolves `alias/database` through
 `CreateTargetConnection` uses that alias's endpoint and the exact raw database as
 InitialCatalog, with the login of an explicit `AccessLevel`; a level without a
 configured login is an error and no other login is substituted.
-`GetTargetAccessLevelAsync` and the validator's
+`GetTargetAccessAsync` and the validator's
 `ValidateTargetQuerySafetyAsync` / `ValidateTargetBatchSafetyAsync` evaluate the
 same context; successful safety results retain it in `Target` together with the
-level. `IDatabaseAccessCatalog` (`DatabaseAccessCatalog`) answers which databases
+policy level and the login level (`TargetAccess`: the policy level drives guards
+and anonymization, the login level selects the connection's login). `IDatabaseAccessCatalog` (`DatabaseAccessCatalog`) answers which databases
 each configured level login reaches: it asks SQL Server once per server alias
 (`HAS_DBACCESS`, through `CreateCatalogConnection(alias, level)`), caches one
 snapshot per alias and combines the answers with `TargetAccessPolicy` and the
 server-local raw-name exclusions; everything else is default deny. A service
-resolves the level once per operation and passes it to the guards, the
-anonymization decision, the metadata and rule providers and the connection
-factory. `CreateCatalogConnection` uses the login of the given level without an
+resolves the access once per operation and passes the policy level to the
+guards and the anonymization decision and the login level to the metadata and
+rule providers and the connection factory. `CreateCatalogConnection` uses the login of the given level without an
 initial catalog. `PrimaryConnection.OpenTargetAsync` and
 `OpenCatalogAsync` retain safe diagnostics identifying `SqlToAi:Servers:<alias>`.
 Schema export resolves its target once at the export entry, including an empty
-catalog. Context overloads on `ISchemaService` carry that same instance through
+catalog, and verifies its access once (`VerifyTargetAsync`). Context overloads on
+`ISchemaService` carry that same verified target, with its access, through
 discovery, selection, primary rendering, trigger definitions and every detail
 section. Direct string-based schema APIs resolve and delegate to those same
 implementations. Policy checks remain in the context-based operations before SQL.

@@ -18,8 +18,8 @@ error through the dispatcher.
 | Tool | Required arguments | Optional arguments | Result |
 | --- | --- | --- | --- |
 | `sql_list_servers` | None | None | List of configured named server aliases |
-| `sql_list_databases` | `server` | None | Databases on the specified server alias that at least one configured level login can access, minus the server's excluded databases; fails only when every login failed |
-| `sql_search_databases` | `server`, `search_term` | None | The same databases, filtered by a substring |
+| `sql_list_databases` | `server` | None | Databases on the specified server alias that at least one configured level login can access, minus the server's excluded databases; fails only when every login failed. May add a note, see [database lists and notes](#database-lists-and-notes) |
+| `sql_search_databases` | `server`, `search_term` | None | The same databases, filtered by a substring, with the same note |
 | `sql_get_environment` | `database` | None | Server version, edition, engine edition, compatibility level, collation, state, and read-only status in a compact JSON result |
 | `sql_validate_query` | `query`, `database` | `parameters` | Validation message; SQL Server `NOEXEC` compilation without executing the query |
 | `sql_search_objects` | `search_term`, `database` | `max_results`, `object_type` | Object matches; `object_type` matches SQL Server `type_desc`, supporting LIKE patterns such as `SQL_%` |
@@ -32,6 +32,19 @@ error through the dispatcher.
 | `sql_get_object_references` | `object_name`, `database` | None | Referencing entities for a table/view through `sys.dm_sql_referencing_entities` |
 | `sql_get_routine_parameters` | `object_name`, `database` | None | Procedure/function parameter names, types and directions |
 | `sql_refresh` | None | `server` | Compact JSON with the cleared cache entry count; see [cache refresh](#cache-refresh) |
+
+### Database lists and notes
+
+`sql_list_databases` and `sql_search_databases` return the JSON array of qualified database names as the first text content block, exactly as before. When the list may be incomplete or empty for a configuration reason, the result carries a second text content block with a short note for the agent, in the same way as the anonymization note of query results. The note never contains credentials or user names. It appears in two cases:
+
+- Some level logins of the server failed or were rejected (for example a sysadmin login without `AllowServerAdmin`) while others work. The list holds what the working logins reach; the note names the affected levels and their settings paths and says that databases reachable through them are hidden until discovery succeeds.
+- No level login is configured for the server. The list is empty and the note names the settings (`SqlToAi:Servers:<alias>:Logins` or `SqlToAi:Logins`) to configure.
+
+When every configured login failed, the call fails instead (see below). A list without a note is complete for the configured logins.
+
+### Access denial and discovery errors
+
+A database that is excluded, or that no working login reaches, is denied with `SQL-AI-0104` and the generic message that names `AccessLevel: None`. When a failed or rejected level may explain the denial, every database tool returns a concrete error instead: `SQL-AI-0105` (or `SQL-AI-0106` for a timeout, `SQL-AI-0104` for a rejected sysadmin or `CONTROL SERVER` login) with the level, the server and the settings path of the login, for example `SqlToAi:Servers:<alias>:Logins:ReadOnly`. Neither the message nor the logs contain the user name or the password. The details are in [security.md](security.md#database-access).
 
 Schema details are separate calls so clients can request only relevant metadata. Validation is not a guarantee that all objects exist or that later execution will succeed: `NOEXEC` can defer name resolution. Caller `SET NOEXEC`, `SET PARSEONLY` and `SET FMTONLY` are rejected before opening the validation connection, even inside nested blocks (`SQL-AI-0104`); unparseable SQL returns `SQL-AI-0102`. Schema definitions are raw text; [security.md](security.md) describes exposure limits.
 
@@ -336,9 +349,9 @@ The implementation source is [SqlToAiError.cs](../src/SqlToAi/Domain/SqlToAiErro
 | `SQL-AI-0101` | Multiple main statements/batches in a single-query call |
 | `SQL-AI-0102` | SQL syntax or execution error |
 | `SQL-AI-0103` | Object not found |
-| `SQL-AI-0104` | Database access denied, exclusion matched or `USE` rejected |
-| `SQL-AI-0105` | Connection/infrastructure failure, including primary TLS/certificate validation or handshake failure |
-| `SQL-AI-0106` | Connection, execution, or database cleanup timeout |
+| `SQL-AI-0104` | Database access denied, exclusion matched, `USE` rejected or a sysadmin/`CONTROL SERVER` login rejected for a level |
+| `SQL-AI-0105` | Connection/infrastructure failure, including primary TLS/certificate validation or handshake failure and failed database discovery of a level login |
+| `SQL-AI-0106` | Connection, execution, discovery query or database cleanup timeout |
 | `SQL-AI-0107` | Mutation blocked or access level does not permit data execution |
 | `SQL-AI-0108` | Object-reference lookup requires table/view |
 | `SQL-AI-0109` | Routine-parameter lookup requires procedure/function |

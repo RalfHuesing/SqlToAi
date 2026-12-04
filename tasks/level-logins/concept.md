@@ -22,16 +22,16 @@ template lists every option with its default.
       "ReadOnlyAnonymized":  { "Enabled": true, "UserId": "", "Password": "", "IntegratedSecurity": false },
       "ReadOnly":            { "Enabled": true, "UserId": "", "Password": "", "IntegratedSecurity": false },
       "ReadWriteAnonymized": { "Enabled": true, "UserId": "", "Password": "", "IntegratedSecurity": false },
-      "ReadWrite":           { "Enabled": true, "UserId": "", "Password": "", "IntegratedSecurity": false }
+      "ReadWrite":           { "Enabled": true, "UserId": "", "Password": "", "IntegratedSecurity": false, "AllowServerAdmin": false }
     },
-    "Discovery": { "CacheTtlSeconds": 60 },
+    "Discovery": { "CacheTtlSeconds": 60, "CommandTimeoutSeconds": 30 },
     "Servers": {
       "primary": {
         "Server": "",
         "TrustServerCertificate": false,
         "ConnectTimeoutSeconds": 30,
         "ExcludedDatabases": [ "master", "model", "msdb", "tempdb" ],
-        "Logins": { "<same five entries as above>": {} },
+        "Logins": { "<same five entries as above>": { "AllowServerAdmin": false } },
         "MetadataProvider": { "...": "unchanged" },
         "AnonymizationRules": { "...": "unchanged, CacheTtlSeconds default 30" }
       }
@@ -67,8 +67,8 @@ New singleton service, e.g. `IDatabaseAccessCatalog` (name is the implementer's 
 
 - `Task<Result<TargetAccess>> GetAccessAsync(DatabaseTargetContext target, CancellationToken ct)`
   returning the effective `AccessLevel` and the effective login for that level.
-- `Task<Result<IReadOnlyList<string>>> ListDatabasesAsync(string alias, CancellationToken ct)`
-  for `sql_list_databases` / `sql_search_databases`.
+- `Task<Result<DatabaseListing>> ListDatabasesAsync(string alias, CancellationToken ct)`
+  (names plus an optional note) for `sql_list_databases` / `sql_search_databases`.
 - Implements the refresh abstraction from slice A, so `sql_refresh` clears it (all servers
   or one alias).
 
@@ -79,14 +79,18 @@ Per server alias, a snapshot is loaded and cached for `Discovery.CacheTtlSeconds
    login (no initial catalog) and run
    `SELECT name FROM sys.databases WHERE state = 0 AND HAS_DBACCESS(name) = 1`
    plus `IS_SRVROLEMEMBER('sysadmin')`.
-2. A sysadmin login logs a warning (once per snapshot load, naming the settings path
-   `SqlToAi:Servers:<alias>:Logins:<Level>` or the global path, never credentials); it is
-   still used.
+2. A login that is a `sysadmin` or holds `CONTROL SERVER` (`IS_SRVROLEMEMBER` or
+   `HAS_PERMS_BY_NAME`) cannot represent a restricted level. Unless the effective login entry
+   sets `AllowServerAdmin: true`, the level counts as failed (fail-closed, see below) and the
+   error names the settings path, never credentials. A warning is logged once per alias and
+   level and process, in both cases. With the opt-in the login is used.
 3. Each database collects the set of levels whose login can access it. The effective level
    uses the existing restrictive precedence: `SchemaOnly` > `ReadOnlyAnonymized` >
    `ReadOnly` > `ReadWriteAnonymized` > `ReadWrite`, and `ReadOnly` together with
-   `ReadWriteAnonymized` yields `ReadOnlyAnonymized`. Keep that logic in one place
-   (today `TargetAccessPolicy`).
+   `ReadWriteAnonymized` yields `ReadOnlyAnonymized` as the policy level. That combination
+   has no login of its own, so the access also carries the login level (`ReadOnly`); the
+   login level is always a level whose login reaches the database. Keep that logic in one
+   place (today `TargetAccessPolicy`).
 4. `ExcludedDatabases` matches the raw name and yields `None`.
 5. Database names compare case-insensitively (as today's `HasSamePolicyIdentity`).
 
@@ -98,15 +102,18 @@ Failures, fail-closed:
   does today. The snapshot keeps the error per level.
 - `ListDatabasesAsync` returns the error (existing `SQL-AI-0105` TLS/connection,
   `SQL-AI-0106` timeout mapping) when every configured login failed; with partial failures
-  it returns the databases of the working logins. The old "fall back to static lists" path
-  is removed.
+  it returns the databases of the working logins together with a note for the agent. The old
+  "fall back to static lists" path is removed. A server without configured login returns an
+  empty list with a note.
+- A denial that a failed level may explain returns a concrete error (level, server, settings
+  path) instead of the generic `AccessLevel: None` message. Excluded databases stay `None`.
+- A reload that is in flight while `sql_refresh` runs must not store its result.
 - A snapshot containing failures is cached for at most a short time
   (e.g. min(TTL, 10 s)) so a transient failure heals without `sql_refresh`.
 
-`IAccessLevelProvider` and `ISecurityGuard` read from the catalog. `ISecurityGuard.IsTargetAllowed`
-is synchronous today; make the access check asynchronous (`IsTargetAllowedAsync` or remove it
-in favour of the level) and update its callers. Every service already performs the access
-check before opening a connection; keep that order.
+`IAccessLevelProvider` reads from the catalog (the former `ISecurityGuard` is gone; the level
+replaces it). Every service performs the access check before opening a connection; keep that
+order.
 
 ## Connection routing
 
