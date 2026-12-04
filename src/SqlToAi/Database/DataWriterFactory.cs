@@ -2,17 +2,11 @@ using SqlToAi.Domain;
 
 namespace SqlToAi.Database;
 
-/// <summary>
-/// Resolves export format identifiers and creates format-specific <see cref="IDataRowWriter"/> instances.
-/// </summary>
 public static class DataWriterFactory
 {
     public const string CsvFormat = "csv";
     public const string JsonlFormat = "jsonl";
 
-    /// <summary>
-    /// Resolves the effective format from an explicit argument or output path file extension.
-    /// </summary>
     public static Result<string> ResolveFormat(string? format, string outputPath, string? defaultFormat = null)
     {
         if (!string.IsNullOrWhiteSpace(format))
@@ -47,9 +41,6 @@ public static class DataWriterFactory
         return CsvFormat;
     }
 
-    /// <summary>
-    /// Creates a new <see cref="IDataRowWriter"/> for the specified format over the target stream.
-    /// </summary>
     public static IDataRowWriter CreateWriter(string format, Stream stream)
     {
         ArgumentNullException.ThrowIfNull(format);

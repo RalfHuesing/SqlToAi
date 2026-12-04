@@ -9,12 +9,7 @@ internal static class DetailSchemaRenderer
     internal const string DdlUnavailableNote =
         "*Definition not available — either the object is encrypted, or the configured login lacks VIEW DEFINITION permission on it.*";
 
-    /// <summary>
-    /// Verifies the object exists and is a table or view. Used by the foreign-key/index/constraint
-    /// detail queries, which only make sense for tables (and indexed views) — without this check,
-    /// calling them on a procedure or function silently returns an empty "not found" result instead
-    /// of signalling that the object type itself is wrong.
-    /// </summary>
+    // Without this check, detail queries on a procedure or function silently return an empty result instead of signalling the wrong object type.
     private static async Task<Result<string>?> ValidateTableOrViewAsync(DbConnection connection, string objectName, CancellationToken cancellationToken)
     {
         string? objectType = await DatabaseCommandExecutor.QueryFirstOrDefaultAsync<string?>(
@@ -68,9 +63,7 @@ internal static class DetailSchemaRenderer
                 ReadForeignKeyRow, cancellationToken,
                 parameters: new Dictionary<string, object?> { ["TableName"] = new SqlParameterValue(tableName, DbType.String) });
 
-        // Composite-key FKs produce one row per column pair, all sharing the same FK name. Group
-        // them back into a single table row so a 2-column FK reads as one entry instead of two,
-        // which otherwise makes the result look twice as large as the Discovery Index's FK count.
+        // Composite-key FKs yield one row per column pair; regroup so counts match the Discovery Index.
         var fkGroups = rows.GroupBy(r => new { r.ForeignKeyName, r.ParentTable, r.ReferencedTable, r.ParentSchemaName, r.ParentObjectName, r.ReferencedSchemaName, r.ReferencedObjectName });
 
         var renderedRows = new List<string[]>();
@@ -99,11 +92,6 @@ internal static class DetailSchemaRenderer
         return $"# Foreign Keys for {(context is null ? $"`{tableName}`" : OfflineSqlNameFormatter.Code(context.Source.DisplayName))}\n\n" + MarkdownTableRenderer.Render(["FK Name", "Source Column", "Dir", "Reference Column"], renderedRows);
     }
 
-    /// <summary>
-    /// Formats a table + column-list reference. A single column keeps the familiar
-    /// <c>table.column</c> form; a composite key is rendered as <c>table (col1, col2)</c>
-    /// so multi-column foreign keys stay readable as one entry.
-    /// </summary>
     private static string FormatColumnReference(string table, List<string> columns) =>
         columns.Count == 1 ? $"{table}.{columns[0]}" : $"{table} ({string.Join(", ", columns)})";
 
@@ -234,7 +222,6 @@ internal static class DetailSchemaRenderer
 
     public static async Task<Result<string>> GetTriggerDefinitionAsync(DbConnection connection, string tableName, string triggerName, string databaseName, CancellationToken cancellationToken)
     {
-        // Verify trigger belongs to the table
         var tName = await DatabaseCommandExecutor.QueryFirstOrDefaultAsync<string?>(
             connection, "SELECT name FROM sys.triggers WHERE name = @TriggerName AND parent_id = OBJECT_ID(@TableName)",
                 static row => row.GetStringOrNull(0), cancellationToken,
@@ -321,7 +308,6 @@ internal static class DetailSchemaRenderer
 
     public static async Task<Result<string>> GetObjectReferencesAsync(DbConnection connection, string objectName, string databaseName, CancellationToken cancellationToken, SchemaRenderingContext? context = null)
     {
-        // Check if object is table or view
         string? objectType = await DatabaseCommandExecutor.QueryFirstOrDefaultAsync<string?>(
             connection, "SELECT RTRIM(type) FROM sys.objects WHERE object_id = OBJECT_ID(@ObjectName)",
                 static row => row.GetStringOrNull(0), cancellationToken,
@@ -368,7 +354,6 @@ internal static class DetailSchemaRenderer
 
     public static async Task<Result<string>> GetRoutineParametersAsync(DbConnection connection, string routineName, string databaseName, CancellationToken cancellationToken, SchemaRenderingContext? context = null)
     {
-        // Check if object is procedure or function
         string? objectType = await DatabaseCommandExecutor.QueryFirstOrDefaultAsync<string?>(
             connection, "SELECT RTRIM(type) FROM sys.objects WHERE object_id = OBJECT_ID(@RoutineName)",
                 static row => row.GetStringOrNull(0), cancellationToken,

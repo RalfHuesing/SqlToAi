@@ -2,10 +2,6 @@ using SqlToAi.Database;
 
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// Unit tests for <see cref="PerformanceMetricsCalculator"/>, verifying min/avg/max computation
-/// across single and multiple execution runs.
-/// </summary>
 public sealed class PerformanceMetricsCalculatorTests
 {
     private static IReadOnlyList<string> MakeRunMessages(
@@ -23,7 +19,6 @@ public sealed class PerformanceMetricsCalculatorTests
     [Fact]
     public void Compute_SingleRun_ReturnsNullMinMax()
     {
-        // Single run: min/max fields must be null (no comparison possible)
         var perRun = new List<IReadOnlyList<string>> { MakeRunMessages(cpuMs: 100, elapsedMs: 200) };
 
         var result = PerformanceMetricsCalculator.Compute(perRun, execRuns: 1);
@@ -39,7 +34,6 @@ public sealed class PerformanceMetricsCalculatorTests
     [Fact]
     public void Compute_ThreeRuns_ReturnsCorrectAvgMinMax()
     {
-        // Three runs with different values
         var perRun = new List<IReadOnlyList<string>>
         {
             MakeRunMessages(cpuMs: 100, elapsedMs: 110),
@@ -49,14 +43,10 @@ public sealed class PerformanceMetricsCalculatorTests
 
         var result = PerformanceMetricsCalculator.Compute(perRun, execRuns: 3);
 
-        // avg: (100+200+150)/3 = 150
         Assert.Equal(150L, result.CpuTimeMs);
-        // avg elapsed: (110+220+165)/3 = 165
         Assert.Equal(165L, result.ElapsedTimeMs);
-        // min/max cpu
         Assert.Equal(100L, result.MinCpuMs);
         Assert.Equal(200L, result.MaxCpuMs);
-        // min/max elapsed
         Assert.Equal(110L, result.MinElapsedMs);
         Assert.Equal(220L, result.MaxElapsedMs);
     }
@@ -64,7 +54,6 @@ public sealed class PerformanceMetricsCalculatorTests
     [Fact]
     public void Compute_TwoRuns_AllFieldsPresent()
     {
-        // Two runs: multiRun=true, min/max must be populated
         var perRun = new List<IReadOnlyList<string>>
         {
             MakeRunMessages(cpuMs: 50, elapsedMs: 60, logicalReads: 5),
@@ -73,9 +62,9 @@ public sealed class PerformanceMetricsCalculatorTests
 
         var result = PerformanceMetricsCalculator.Compute(perRun, execRuns: 2);
 
-        Assert.Equal(60L,  result.CpuTimeMs);       // avg (50+70)/2
-        Assert.Equal(70L,  result.ElapsedTimeMs);    // avg (60+80)/2
-        Assert.Equal(10L,  result.LogicalReads);     // avg (5+15)/2
+        Assert.Equal(60L,  result.CpuTimeMs);
+        Assert.Equal(70L,  result.ElapsedTimeMs);
+        Assert.Equal(10L,  result.LogicalReads);
         Assert.Equal(50L,  result.MinCpuMs);
         Assert.Equal(70L,  result.MaxCpuMs);
         Assert.Equal(60L,  result.MinElapsedMs);
@@ -85,7 +74,6 @@ public sealed class PerformanceMetricsCalculatorTests
     [Fact]
     public void Compute_EmptyRunMessages_ReturnsZeroMetricsNullMinMax()
     {
-        // Empty message lists produce zeros; min/max are null for single run
         var perRun = new List<IReadOnlyList<string>> { Array.Empty<string>() };
 
         var result = PerformanceMetricsCalculator.Compute(perRun, execRuns: 1);
@@ -99,7 +87,6 @@ public sealed class PerformanceMetricsCalculatorTests
     [Fact]
     public void Compute_MixedZeroAndNonZeroRuns_MinIsZeroNotNull()
     {
-        // A run with a genuine 0 ms measurement must count toward min/max, not be excluded
         var perRun = new List<IReadOnlyList<string>>
         {
             MakeRunMessages(cpuMs: 0, elapsedMs: 0),
@@ -117,7 +104,6 @@ public sealed class PerformanceMetricsCalculatorTests
     [Fact]
     public void Compute_AllRunsZero_MinMaxAreZeroNotNull()
     {
-        // Every run genuinely measures 0 ms: min/max must be 0, not null
         var perRun = new List<IReadOnlyList<string>>
         {
             MakeRunMessages(cpuMs: 0, elapsedMs: 0),

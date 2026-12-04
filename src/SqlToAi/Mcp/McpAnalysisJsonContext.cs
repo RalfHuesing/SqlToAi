@@ -2,9 +2,6 @@ using System.Text.Json.Serialization;
 
 namespace SqlToAi.Mcp;
 
-/// <summary>
-/// Dedicated source generator context for query analysis and benchmark results.
-/// </summary>
 [JsonSourceGenerationOptions(
     PropertyNameCaseInsensitive = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull

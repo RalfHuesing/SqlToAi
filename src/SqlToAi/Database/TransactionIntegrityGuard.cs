@@ -5,13 +5,8 @@ using SqlToAi.Domain;
 
 namespace SqlToAi.Database;
 
-/// <summary>
-/// Layer-2 defense in depth against transaction tampering, independent of any specific mutating
-/// keyword: captures <c>@@TRANCOUNT</c> before and after a query executes inside an ambient
-/// ADO.NET transaction, and — for non-write-allowed databases — treats any change as a
-/// transaction-integrity violation (e.g. an embedded <c>COMMIT</c> deep inside dynamic SQL
-/// silently committing the ambient transaction) rather than trusting the query's result.
-/// </summary>
+// Defense in depth independent of keyword checks: on non-write-allowed databases any @@TRANCOUNT change
+// (e.g. a COMMIT hidden in dynamic SQL) is a violation, and the query's result is not trusted.
 internal static class TransactionIntegrityGuard
 {
     private static readonly Action<ILogger, string, Exception?> LogViolation =
@@ -26,7 +21,6 @@ internal static class TransactionIntegrityGuard
             new EventId(3, "RollbackAfterIntegrityViolationFailed"),
             "Rollback after a transaction-integrity violation failed for database {Database} — expected when the ambient transaction no longer exists.");
 
-    /// <summary>Reads the current <c>@@TRANCOUNT</c> on the given connection/transaction.</summary>
     public static async Task<int> GetTranCountAsync(DbConnection connection, DbTransaction transaction, int commandTimeout, CancellationToken cancellationToken)
     {
         await using var command = connection.CreateCommand();
@@ -37,18 +31,10 @@ internal static class TransactionIntegrityGuard
         return Convert.ToInt32(value, CultureInfo.InvariantCulture);
     }
 
-    /// <summary>
-    /// Logs the violation, attempts a best-effort rollback (swallowing failure, since the
-    /// underlying transaction is often already gone by this point), and returns the rejection
-    /// result the caller must return instead of the query's own (untrustworthy) result.
-    /// </summary>
     public static Task<Result<QueryExecutionResult>> RejectViolationAsync(
         ILogger logger, string databaseName, DbTransaction transaction, int commandTimeout) =>
         RejectViolationAsync<QueryExecutionResult>(logger, databaseName, transaction, commandTimeout);
 
-    /// <summary>
-    /// Generic overload of <see cref="RejectViolationAsync"/> allowing custom result types.
-    /// </summary>
     public static async Task<Result<T>> RejectViolationAsync<T>(
         ILogger logger, string databaseName, DbTransaction transaction, int commandTimeout)
     {

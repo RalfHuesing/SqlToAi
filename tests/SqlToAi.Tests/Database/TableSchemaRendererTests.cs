@@ -1,15 +1,7 @@
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// Unit tests for the private <c>FormatTypeString</c> logic in
-/// <see cref="SqlToAi.Database.TableSchemaRenderer"/>, accessed via reflection.
-/// </summary>
 public sealed class TableSchemaRendererTests
 {
-    // -------------------------------------------------------------------------
-    // FormatTypeString — nvarchar/nchar byte-length correction
-    // -------------------------------------------------------------------------
-
     [Theory]
     [InlineData("nvarchar", 200, "nvarchar(100)")]
     [InlineData("nvarchar", 20, "nvarchar(10)")]
@@ -52,10 +44,6 @@ public sealed class TableSchemaRendererTests
         string actual = InvokeFormatTypeString(type, maxLength, 0, 0);
         Assert.Equal(expected, actual);
     }
-
-    // -------------------------------------------------------------------------
-    // Helper — invoke private static FormatTypeString via reflection
-    // -------------------------------------------------------------------------
 
     private static string InvokeFormatTypeString(string type, int length, int precision, int scale)
     {

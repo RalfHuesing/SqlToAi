@@ -3,7 +3,6 @@ using SqlToAi.Domain;
 
 namespace SqlToAi.Database;
 
-/// <summary>Resolves qualified target aliases against the configured named servers.</summary>
 public sealed class DatabaseTargetResolver
 {
     private readonly IReadOnlyDictionary<string, NamedServerOptions> _serversByAlias;

@@ -8,17 +8,6 @@ using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// Unit tests for <see cref="PerformanceMeasurementService"/>, focused on the ShowPlan XML
-/// parsing logic. The pure pipeline outcomes (empty parameters, blocked database, access level,
-/// mutating-keyword detection, multi-statement detection) are covered end-to-end in the dedicated
-/// <c>QuerySafetyValidatorTests</c> class (step-003 / DRY-T3). The 7 of 8 ShowPlan XML fixtures
-/// are built via <see cref="ShowPlanTestHelper.BuildShowPlanXml"/> (DRY-T2); the 8th fixture
-/// (<c>ParseExecutionPlanXml_MissingIndexAndImplicitConversion_ParsesWarningsCorrectly</c>) keeps
-/// its hand-rolled XML block because it exercises non-<c>&lt;MissingIndex&gt;</c> paths
-/// (<c>&lt;RelOp&gt;</c>, <c>&lt;Warnings&gt;</c>, <c>&lt;PlanAffectingConvert&gt;</c>) that the
-/// helper does not model.
-/// </summary>
 public sealed class PerformanceMeasurementServiceTests
 {
     private static PerformanceMeasurementService BuildService(
@@ -41,10 +30,7 @@ public sealed class PerformanceMeasurementServiceTests
     [Fact]
     public void ParseExecutionPlanXml_MissingIndexAndImplicitConversion_ParsesWarningsCorrectly()
     {
-        // Intentional hand-rolled XML block: this is the one ShowPlan fixture that exercises
-        // non-<MissingIndex> paths (<RelOp LogicalOp="Table Scan">, <Warnings>,
-        // <PlanAffectingConvert>) outside the scope of ShowPlanTestHelper. The other 7 fixtures
-        // are built via the helper.
+        // Hand-rolled because ShowPlanTestHelper does not model RelOp, Warnings and PlanAffectingConvert.
         string sampleXml = """
         <ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan">
           <BatchSequence>

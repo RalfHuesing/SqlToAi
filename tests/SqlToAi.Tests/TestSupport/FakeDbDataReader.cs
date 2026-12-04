@@ -5,26 +5,11 @@ using System.Globalization;
 
 namespace SqlToAi.Tests.TestSupport;
 
-/// <summary>
-/// Schema-table origin (<c>BaseTableName</c>/<c>BaseColumnName</c>/<c>BaseSchemaName</c>) that
-/// <see cref="FakeDbDataReader.GetSchemaTable"/> reports for column 0, letting tests exercise
-/// providers that expose column-origin metadata (see
-/// <c>QueryExecutionService.GetColumnOrigins</c>). Only column 0 is modeled because every current
-/// caller uses single-origin, single-assertion readers; extend if a future test needs more.
-/// </summary>
+// Only column 0 is modeled; extend if a test needs more origins.
 internal sealed record FakeSchemaTableOrigin(string? BaseTableName = null, string? BaseColumnName = null, string? BaseSchemaName = null);
 
-/// <summary>
-/// Represents a single result set table within a <see cref="FakeDbDataReader"/>.
-/// </summary>
 internal sealed record FakeDbResultSet(string[] Columns, IReadOnlyList<object?[]> Rows, FakeSchemaTableOrigin? Origin = null);
 
-/// <summary>
-/// Generic, table-based <see cref="DbDataReader"/> fake shared by every ADO.NET test double in
-/// this project. Configured with one or more result sets; typed getters cast the stored value for
-/// the requested ordinal, and <see cref="GetFieldType"/> infers each column's CLR type from the
-/// first non-null value found in that column.
-/// </summary>
 internal class FakeDbDataReader : DbDataReader
 {
     private readonly IReadOnlyList<FakeDbResultSet> _resultSets;

@@ -3,9 +3,6 @@ using Microsoft.SqlServer.TransactSql.ScriptDom;
 
 namespace SqlToAi.Database;
 
-/// <summary>
-/// Detects <c>USE [database]</c> statements in SQL query text using AST parsing and token inspection.
-/// </summary>
 internal static class SqlUseStatementDetector
 {
     public static bool ContainsUseStatement(string? query)

@@ -3,9 +3,6 @@ using System.Text;
 
 namespace SqlToAi.Database;
 
-/// <summary>
-/// Streams tabular result rows into RFC 4180 compliant CSV formatted output.
-/// </summary>
 public sealed class CsvDataRowWriter : IDataRowWriter
 {
     private static readonly UTF8Encoding Utf8WithoutBom = new(encoderShouldEmitUTF8Identifier: false);
@@ -13,7 +10,6 @@ public sealed class CsvDataRowWriter : IDataRowWriter
 
     private readonly StreamWriter _writer;
 
-    /// <summary>Initializes a new instance of <see cref="CsvDataRowWriter"/>.</summary>
     public CsvDataRowWriter(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -23,7 +19,6 @@ public sealed class CsvDataRowWriter : IDataRowWriter
         };
     }
 
-    /// <inheritdoc/>
     public async Task WriteHeaderAsync(IReadOnlyList<ExportColumnInfo> columns, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(columns);
@@ -38,7 +33,6 @@ public sealed class CsvDataRowWriter : IDataRowWriter
         await _writer.WriteLineAsync().ConfigureAwait(false);
     }
 
-    /// <inheritdoc/>
     public async Task WriteRowAsync(IReadOnlyList<ExportColumnInfo> columns, object?[] values, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(columns);
@@ -56,13 +50,11 @@ public sealed class CsvDataRowWriter : IDataRowWriter
         await _writer.WriteLineAsync().ConfigureAwait(false);
     }
 
-    /// <inheritdoc/>
     public async Task FlushAsync(CancellationToken cancellationToken = default)
     {
         await _writer.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <inheritdoc/>
     public async ValueTask DisposeAsync()
     {
         await _writer.DisposeAsync().ConfigureAwait(false);

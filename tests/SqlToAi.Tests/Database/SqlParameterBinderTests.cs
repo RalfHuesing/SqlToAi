@@ -5,10 +5,6 @@ using SqlToAi.Database;
 
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// Unit tests for <see cref="SqlParameterBinder"/>, covering type inference, explicit DbType overrides,
-/// null handling, dictionary parsing, and JSON document parameter binding.
-/// </summary>
 public sealed class SqlParameterBinderTests
 {
     [Fact]

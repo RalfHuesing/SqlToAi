@@ -9,10 +9,6 @@ using System.Threading;
 
 namespace SqlToAi.Tests.TestSupport;
 
-/// <summary>
-/// Manages an isolated temporary subdirectory within the solution's temp folder (<c>&lt;RepoRoot&gt;/temp/</c>).
-/// Implements <see cref="IDisposable"/> to automatically clean up the created test directory during teardown.
-/// </summary>
 public sealed class TestTempDirectory : IDisposable
 {
     private const string DefaultPrefix = "sql-ai-test-";
@@ -40,19 +36,10 @@ public sealed class TestTempDirectory : IDisposable
         DirectoryPath = directoryPath;
     }
 
-    /// <summary>
-    /// Absolute path to the temporary test directory.
-    /// </summary>
     public string DirectoryPath { get; }
 
-    /// <summary>
-    /// Absolute path to the repository's root temp directory (<c>&lt;RepoRoot&gt;/temp/</c>).
-    /// </summary>
     public static string RootTempDirectory => Path.Combine(SolutionRootLocator.Find(), TempFolderName);
 
-    /// <summary>
-    /// Creates a new, unique subdirectory in the solution's temp folder.
-    /// </summary>
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "OwnerMarker stream is tracked in ActiveDirectories dictionary")]
     public static TestTempDirectory Create(string prefix = DefaultPrefix)
     {
@@ -88,9 +75,6 @@ public sealed class TestTempDirectory : IDisposable
         }
     }
 
-    /// <summary>
-    /// Creates a file with a relative path and text content in the temporary directory and returns its absolute path.
-    /// </summary>
     public string CreateFile(string relativePath, string content = "")
     {
         ArgumentNullException.ThrowIfNull(content);
@@ -105,9 +89,6 @@ public sealed class TestTempDirectory : IDisposable
         return path;
     }
 
-    /// <summary>
-    /// Creates a file with a relative path and binary content in the temporary directory and returns its absolute path.
-    /// </summary>
     public string CreateBinaryFile(string relativePath, byte[] content)
     {
         ArgumentNullException.ThrowIfNull(content);
@@ -122,9 +103,6 @@ public sealed class TestTempDirectory : IDisposable
         return path;
     }
 
-    /// <summary>
-    /// Creates a subdirectory with a relative path in the temporary directory and returns its absolute path.
-    /// </summary>
     public string CreateSubdirectory(string relativePath)
     {
         var path = GetPath(relativePath);
@@ -132,34 +110,16 @@ public sealed class TestTempDirectory : IDisposable
         return path;
     }
 
-    /// <summary>
-    /// Returns an absolute path for a relative file or folder within this temp directory.
-    /// </summary>
     public string GetPath(string relativePath) => Path.GetFullPath(Path.Combine(DirectoryPath, relativePath));
 
-    /// <summary>
-    /// Checks whether a file exists at the specified relative path.
-    /// </summary>
     public bool FileExists(string relativePath) => File.Exists(GetPath(relativePath));
 
-    /// <summary>
-    /// Checks whether a subdirectory exists at the specified relative path.
-    /// </summary>
     public bool DirectoryExists(string relativePath) => Directory.Exists(GetPath(relativePath));
 
-    /// <summary>
-    /// Reads all text from a file at the specified relative path.
-    /// </summary>
     public string ReadAllText(string relativePath) => File.ReadAllText(GetPath(relativePath));
 
-    /// <summary>
-    /// Reads all bytes from a file at the specified relative path.
-    /// </summary>
     public byte[] ReadAllBytes(string relativePath) => File.ReadAllBytes(GetPath(relativePath));
 
-    /// <summary>
-    /// Implicit conversion to <see cref="string"/> so instances can be passed directly to methods with path parameters.
-    /// </summary>
     public static implicit operator string(TestTempDirectory directory) => directory.DirectoryPath;
 
     public override string ToString() => DirectoryPath;

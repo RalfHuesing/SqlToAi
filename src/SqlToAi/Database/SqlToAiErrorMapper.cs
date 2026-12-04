@@ -7,18 +7,9 @@ using SqlToAi.Domain;
 
 namespace SqlToAi.Database;
 
-/// <summary>
-/// Maps exceptions occurring during SQL operations to standardized <see cref="SqlToAiError"/> objects.
-/// </summary>
 public static class SqlToAiErrorMapper
 {
     internal const string PrimaryTlsFailureMessage = "SqlServer TLS/certificate validation or handshake failed. Check the server certificate trust, validity and name, and the encrypted transport configuration.";
-    /// <summary>
-    /// Maps the given exception to a corresponding <see cref="SqlToAiError"/>.
-    /// </summary>
-    /// <param name="ex">The caught exception.</param>
-    /// <param name="customQueryErrorMessage">Optional custom message for query/infrastructure errors.</param>
-    /// <returns>A structured <see cref="SqlToAiError"/> instance.</returns>
     public static SqlToAiError MapException(Exception ex, string? customQueryErrorMessage = null)
     {
         if (ex is PrimaryConnectionException connectionException)
@@ -46,9 +37,6 @@ public static class SqlToAiErrorMapper
         return SqlToAiError.QueryError(queryErrorMessage);
     }
 
-    /// <summary>
-    /// Determines whether the exception represents a SQL execution timeout.
-    /// </summary>
     public static bool IsTimeoutException(Exception ex)
     {
         if (ex is PrimaryConnectionException connectionException)
@@ -69,9 +57,6 @@ public static class SqlToAiErrorMapper
         return false;
     }
 
-    /// <summary>
-    /// Determines whether the exception represents an infrastructure or connection failure.
-    /// </summary>
     public static bool IsInfrastructureException(Exception ex)
     {
         if (ex is PrimaryConnectionException connectionException)

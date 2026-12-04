@@ -4,11 +4,6 @@ using SqlToAi.Mcp;
 
 namespace SqlToAi.Tests.Cli;
 
-/// <summary>
-/// Unit tests for <see cref="ToolCommandFactory"/> — verifies the generated `query` command tree
-/// mirrors <see cref="ToolRegistry"/> and correctly maps parsed CLI options into dispatcher arguments,
-/// without touching <see cref="IToolDispatcher"/> or DI.
-/// </summary>
 public sealed class ToolCommandFactoryTests
 {
     private static readonly IReadOnlyList<ToolDefinition> Tools = new ToolRegistry().GetAll();

@@ -3,23 +3,9 @@ using System.Text;
 
 namespace SqlToAi.Tests.TestSupport;
 
-/// <summary>
-/// Builder for SQL Server ShowPlan XML test fixtures. Replaces 7 of 8 hand-rolled XML literals in
-/// <c>PerformanceMeasurementServiceTests</c> (step-003 / DRY-T2). The 8th literal stays in the test
-/// file because it tests non-<c>&lt;MissingIndex&gt;</c> XML paths
-/// (<c>&lt;RelOp&gt;</c>, <c>&lt;Warnings&gt;</c>, <c>&lt;PlanAffectingConvert&gt;</c>) that this
-/// helper does not model. Whitespace may differ from the originals —
-/// <c>PerformanceMeasurementService.ParseExecutionPlanXml</c> uses <c>XDocument.Parse</c> which is
-/// whitespace-tolerant; the assertions in the tests check on substring matches inside
-/// <c>MissingIndexStatement</c> and on warning count, not on literal XML bytes.
-/// </summary>
 internal static class ShowPlanTestHelper
 {
-    /// <summary>
-    /// Builds a single-statement, single-MissingIndex ShowPlan XML document with the given impact,
-    /// table, and ordered column groups. Pass <paramref name="columns"/> in the order the columns
-    /// should appear in the CREATE INDEX statement (equality first, then inequality, then include).
-    /// </summary>
+    // Columns must be passed in CREATE INDEX order: equality, then inequality, then include.
     public static string BuildShowPlanXml(double impact, string table, IReadOnlyList<ColumnSpec> columns)
     {
         var sb = new StringBuilder();

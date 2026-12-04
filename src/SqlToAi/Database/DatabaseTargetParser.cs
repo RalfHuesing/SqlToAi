@@ -2,7 +2,6 @@ using SqlToAi.Domain;
 
 namespace SqlToAi.Database;
 
-/// <summary>Parses the explicit alias/database target syntax without interpreting database names.</summary>
 public static class DatabaseTargetParser
 {
     public static Result<ParsedDatabaseTarget> Parse(string? target)

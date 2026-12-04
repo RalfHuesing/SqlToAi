@@ -5,9 +5,6 @@ using SqlToAi.Database;
 
 namespace SqlToAi.Security;
 
-/// <summary>
-/// Validates SQL queries using an AST visitor to ensure they are strictly read-only and contain no mutating commands.
-/// </summary>
 public sealed class ReadOnlyGuard : IReadOnlyGuard
 {
     private static readonly HashSet<Type> MutatingFragmentTypes =
@@ -78,12 +75,6 @@ public sealed class ReadOnlyGuard : IReadOnlyGuard
         typeof(UseStatement)
     ];
 
-    /// <summary>
-    /// Checks if a query is safe for read-only execution by parsing it into an AST and verifying
-    /// that no mutating, DDL, administrative, or procedure-execution statements are present.
-    /// </summary>
-    /// <param name="query">The SQL query string to evaluate.</param>
-    /// <returns>True if the query is safe (read-only); otherwise, false.</returns>
     public bool IsQuerySafe(string query)
     {
         if (string.IsNullOrWhiteSpace(query))

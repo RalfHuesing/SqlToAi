@@ -1,8 +1,5 @@
 namespace SqlToAi.Domain;
 
-/// <summary>
-/// Identifies one configured server alias and its exact raw SQL database name.
-/// </summary>
 public sealed record DatabaseTargetContext
 {
     internal DatabaseTargetContext(string serverAlias, string databaseName)
@@ -17,7 +14,6 @@ public sealed record DatabaseTargetContext
 
     public string QualifiedName => $"{ServerAlias}/{DatabaseName}";
 
-    /// <summary>Compares targets using the access-policy alias and database-name rules.</summary>
     public bool HasSamePolicyIdentity(DatabaseTargetContext other) =>
         string.Equals(ServerAlias, other.ServerAlias, StringComparison.Ordinal)
         && StringComparer.OrdinalIgnoreCase.Equals(DatabaseName, other.DatabaseName);

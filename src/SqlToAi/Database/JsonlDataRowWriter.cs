@@ -4,9 +4,6 @@ using System.Text.Json;
 
 namespace SqlToAi.Database;
 
-/// <summary>
-/// Streams tabular result rows into Newline-Delimited JSON (JSONL) formatted output.
-/// </summary>
 public sealed class JsonlDataRowWriter : IDataRowWriter
 {
     private static readonly byte[] Newline = [(byte)'\n'];
@@ -15,20 +12,17 @@ public sealed class JsonlDataRowWriter : IDataRowWriter
     private readonly ArrayBufferWriter<byte> _buffer = new(4096);
     private readonly Utf8JsonWriter _writer;
 
-    /// <summary>Initializes a new instance of <see cref="JsonlDataRowWriter"/>.</summary>
     public JsonlDataRowWriter(Stream stream)
     {
         _stream = stream ?? throw new ArgumentNullException(nameof(stream));
         _writer = new Utf8JsonWriter(_buffer, new JsonWriterOptions { SkipValidation = true });
     }
 
-    /// <inheritdoc/>
     public Task WriteHeaderAsync(IReadOnlyList<ExportColumnInfo> columns, CancellationToken cancellationToken = default)
     {
         return Task.CompletedTask;
     }
 
-    /// <inheritdoc/>
     public async Task WriteRowAsync(IReadOnlyList<ExportColumnInfo> columns, object?[] values, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(columns);
@@ -51,13 +45,11 @@ public sealed class JsonlDataRowWriter : IDataRowWriter
         await _stream.WriteAsync(Newline, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <inheritdoc/>
     public async Task FlushAsync(CancellationToken cancellationToken = default)
     {
         await _stream.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <inheritdoc/>
     public async ValueTask DisposeAsync()
     {
         await _writer.DisposeAsync().ConfigureAwait(false);

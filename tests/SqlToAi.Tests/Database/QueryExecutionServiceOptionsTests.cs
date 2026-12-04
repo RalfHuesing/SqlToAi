@@ -7,9 +7,6 @@ using SqlToAi.Domain;
 
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// Unit tests for <see cref="QueryExecutionService"/> row-limit, timeout, error handling, and server option enforcement.
-/// </summary>
 public sealed class QueryExecutionServiceOptionsTests
 {
     private static QueryExecutionService BuildService(

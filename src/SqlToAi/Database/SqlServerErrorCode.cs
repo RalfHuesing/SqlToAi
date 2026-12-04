@@ -1,9 +1,5 @@
 namespace SqlToAi.Database;
 
-/// <summary>
-/// Centralized SQL Server error numbers. Used by guardrail, error-mapping, and permission-detection
-/// logic so the magic-number literals no longer leak into call sites.
-/// </summary>
 internal static class SqlServerErrorCode
 {
     // Permissions.

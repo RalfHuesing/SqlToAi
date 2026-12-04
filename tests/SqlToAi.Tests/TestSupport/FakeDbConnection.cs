@@ -4,15 +4,6 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace SqlToAi.Tests.TestSupport;
 
-/// <summary>
-/// Fixed identity values a <see cref="FakeDbConnection"/> reports, plus an optional transaction
-/// factory. Bundled into a record so the connection constructor stays within the project's
-/// parameter-count limit. Defaults match the
-/// values used by the majority of the pre-refactor mocks (schema/rule/exclusion/metadata), which
-/// never began a transaction; <see cref="BeginTransaction"/> stays <see langword="null"/> there and
-/// <see cref="FakeDbConnection.BeginDbTransaction"/> throws <see cref="NotImplementedException"/>,
-/// exactly as those mocks did.
-/// </summary>
 internal sealed record FakeDbConnectionOptions(
     string Database = "MockDb",
     string DataSource = "MockServer",
@@ -21,11 +12,6 @@ internal sealed record FakeDbConnectionOptions(
     Func<FakeDbConnection, IsolationLevel, FakeDbTransaction>? BeginTransaction = null,
     Func<Task>? OpenAsyncHook = null);
 
-/// <summary>
-/// Generic <see cref="DbConnection"/> fake shared by every ADO.NET test double in this project.
-/// Holds the common plumbing (connection string/identity/state, open/close, transaction tracking)
-/// and delegates command creation to a per-test-class factory.
-/// </summary>
 internal sealed class FakeDbConnection : DbConnection
 {
     private readonly Func<FakeDbConnection, DbCommand> _commandFactory;
@@ -46,17 +32,10 @@ internal sealed class FakeDbConnection : DbConnection
     public override string ServerVersion => _options.ServerVersion;
     public override ConnectionState State => _state;
 
-    /// <summary>The most recently started transaction — lets tests inspect commit/rollback counts.</summary>
     public FakeDbTransaction? LastTransaction { get; private set; }
 
-    /// <summary>
-    /// The most recently created command. Unlike <see cref="LastTransaction"/> this is not set
-    /// automatically by <see cref="CreateDbCommand"/> — some services (e.g. <c>QueryExecutionService</c>)
-    /// issue incidental probe commands (a <c>SELECT @@TRANCOUNT</c> via <c>ExecuteScalar</c>) that
-    /// existing tests deliberately must not see here. A command dispatch handler sets this
-    /// explicitly only for the command(s) that represent the "real" query, preserving that
-    /// distinction.
-    /// </summary>
+    // Not set automatically: incidental probe commands (SELECT @@TRANCOUNT) must not show up here,
+    // so a dispatch handler sets it only for the "real" query.
     public FakeDbCommand? LastCommand { get; set; }
     public int OpenCount { get; private set; }
 
@@ -77,8 +56,6 @@ internal sealed class FakeDbConnection : DbConnection
         {
             throw _options.OpenFailure;
         }
-        // Optional awaited boundary lets tests hold opens open until a condition is met
-        // (e.g. cross-target overlap in isolation tests) without sleeps.
         if (_options.OpenAsyncHook is not null)
         {
             await _options.OpenAsyncHook();

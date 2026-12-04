@@ -4,43 +4,24 @@ using SqlToAi.Domain;
 
 namespace SqlToAi.Anonymization;
 
-/// <summary>
-/// Process-lifetime, in-memory implementation of <see cref="ITokenVault"/>. Registered as a
-/// singleton, so it survives for the duration of the stdio MCP server process — long enough to
-/// resolve a token issued in one tool call from a later tool call within the same session.
-/// <para>
-/// Token state is partitioned by <see cref="DatabaseTargetContext"/>: a token issued (or stored)
-/// for one canonical alias plus raw database can never be resolved against another target. Every
-/// token text has exactly one immutable owner scope for the vault's lifetime — minted and
-/// explicitly stored alike — enforced by a shared ownership registry: a <see cref="Store"/> that
-/// tries to bind a foreign-owned token to another scope throws
-/// <see cref="InvalidOperationException"/> instead of silently rebinding, and minting skips IDs
-/// whose text was already reserved by a <see cref="Store"/>. Token identifiers come from one
-/// process-global counter (<c>long</c>, so IDs are never reused), so distinct scopes never mint
-/// the same token text.
-/// </para>
-/// </summary>
 public sealed class TokenVault : ITokenVault
 {
     private readonly ConcurrentDictionary<DatabaseTargetContext, ScopeState> _scopes = new();
     private readonly ConcurrentDictionary<string, ScopeState> _tokenOwners = new(StringComparer.Ordinal);
     private long _counter;
 
-    /// <inheritdoc/>
     public string GetOrAddToken(string value, string prefix, string suffix, DatabaseTargetContext target)
     {
         ArgumentNullException.ThrowIfNull(target);
         return GetOrAddToken(value, prefix, suffix, GetScope(target));
     }
 
-    /// <inheritdoc/>
     public void Store(string token, string value, DatabaseTargetContext target)
     {
         ArgumentNullException.ThrowIfNull(target);
         Store(token, value, GetScope(target));
     }
 
-    /// <inheritdoc/>
     public bool TryResolve(string token, DatabaseTargetContext target, [NotNullWhen(true)] out string? value)
     {
         ArgumentNullException.ThrowIfNull(target);

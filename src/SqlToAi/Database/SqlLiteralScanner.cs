@@ -2,13 +2,8 @@ using Microsoft.SqlServer.TransactSql.ScriptDom;
 
 namespace SqlToAi.Database;
 
-/// <summary>
-/// Locates single-quoted value literals using SQL syntax, excluding comments and identifiers,
-/// including single-quoted column aliases. Unparseable input has no substitutable literals.
-/// </summary>
 internal static class SqlLiteralScanner
 {
-    /// <summary>Returns the (start, length) of each literal's content, excluding the surrounding quotes.</summary>
     public static IReadOnlyList<(int Start, int Length)> GetLiteralContentRanges(string sql)
     {
         var parsed = SqlScriptDomParser.Parse(sql);

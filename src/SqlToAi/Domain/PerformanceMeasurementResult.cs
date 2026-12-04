@@ -2,9 +2,6 @@ using System.Text.Json.Serialization;
 
 namespace SqlToAi.Domain;
 
-/// <summary>
-/// Hard performance metrics captured from SQL Server STATISTICS IO and TIME.
-/// </summary>
 public sealed record PerformanceMetrics(
     [property: JsonPropertyName("cpu_time_ms")]      long  CpuTimeMs,
     [property: JsonPropertyName("elapsed_time_ms")]  long  ElapsedTimeMs,
@@ -16,9 +13,6 @@ public sealed record PerformanceMetrics(
     [property: JsonPropertyName("min_cpu_ms")]       long? MinCpuMs        = null,
     [property: JsonPropertyName("max_cpu_ms")]       long? MaxCpuMs        = null);
 
-/// <summary>
-/// A single warning or insight extracted from an actual execution plan XML.
-/// </summary>
 public sealed record PerformancePlanWarning(
     [property: JsonPropertyName("type")] string Type,
     [property: JsonPropertyName("severity")] string Severity,
@@ -26,9 +20,6 @@ public sealed record PerformancePlanWarning(
     [property: JsonPropertyName("impact")] double? Impact,
     [property: JsonPropertyName("missing_index_statement")] string? MissingIndexStatement = null);
 
-/// <summary>
-/// Overall result of measuring a query's performance on SQL Server.
-/// </summary>
 public sealed record PerformanceMeasurementResult(
     [property: JsonPropertyName("database")] string Database,
     [property: JsonPropertyName("runs_evaluated")] int RunsEvaluated,

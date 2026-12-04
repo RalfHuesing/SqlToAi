@@ -7,26 +7,14 @@ using SqlToAi.Security;
 
 namespace SqlToAi.Database;
 
-/// <summary>
-/// Substitutes anonymization tokens produced by <c>Anonymizer.Tokenize</c> back into their real
-/// values before a query reaches SQL Server. Substitution only ever happens inside actual string
-/// literal content (via <see cref="SqlLiteralScanner"/>) — never in comments or identifiers,
-/// including single-quoted column aliases — so a token embedded in a value literal (an exact match, an
-/// <c>IN (...)</c> list, or wrapped in <c>LIKE '%...%'</c> wildcards) resolves correctly, because
-/// the underlying database itself was never touched: only the literal text the AI wrote is
-/// rewritten, and SQL Server then evaluates the real predicate against real data.
-/// <para>
-/// A token the vault does not recognize (forged, guessed, or simply never issued) is left exactly
-/// as-is as ordinary literal text; it can still match stored data containing that text.
-/// </para>
-/// </summary>
+// Substitute only inside real string literal content (never comments, identifiers or aliases).
+// Tokens the vault does not recognize (forged, guessed, never issued) stay ordinary literal text.
 public sealed class QueryTokenResolver : IQueryTokenResolver
 {
     private readonly ITokenVault _vault;
     private readonly TokenizationOptions _options;
     private readonly Regex? _tokenPattern;
 
-    /// <summary>Initializes a new instance of the <see cref="QueryTokenResolver"/> class.</summary>
     public QueryTokenResolver(ITokenVault vault, IOptions<SqlToAiOptions> options)
     {
         _vault = vault;
@@ -34,8 +22,6 @@ public sealed class QueryTokenResolver : IQueryTokenResolver
         _tokenPattern = _options.IsUsable ? BuildTokenPattern(_options) : null;
     }
 
-
-    /// <inheritdoc/>
     public string ResolveTokens(string query, Domain.DatabaseTargetContext target)
     {
         ArgumentNullException.ThrowIfNull(target);

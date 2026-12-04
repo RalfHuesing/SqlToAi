@@ -8,9 +8,6 @@ using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// Unit tests for <see cref="OptimizationBenchmarkService"/>, validating verdict determination and metric deltas.
-/// </summary>
 public sealed class OptimizationBenchmarkServiceTests
 {
     private sealed class FakeComparisonService(bool isEqual) : IQueryComparisonService

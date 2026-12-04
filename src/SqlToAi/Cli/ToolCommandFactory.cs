@@ -4,18 +4,8 @@ using SqlToAi.Mcp;
 
 namespace SqlToAi.Cli;
 
-/// <summary>
-/// Builds a `query` command tree from the MCP <see cref="ToolRegistry"/>, so every MCP tool
-/// can also be invoked directly from the command line. Pure and DI-free: callers supply an
-/// execution callback, so this class has no knowledge of <see cref="IToolDispatcher"/> or DI.
-/// </summary>
 internal static class ToolCommandFactory
 {
-    /// <summary>
-    /// Builds the top-level <c>query</c> command with one subcommand per tool in <paramref name="tools"/>.
-    /// </summary>
-    /// <param name="tools">The tool definitions to expose, typically <see cref="ToolRegistry.GetAll"/>.</param>
-    /// <param name="execute">Invoked with the tool name and parsed arguments when a tool subcommand runs.</param>
     internal static Command BuildQueryCommand(
         IReadOnlyList<ToolDefinition> tools,
         Func<string, Dictionary<string, object?>, CancellationToken, Task<int>> execute)
@@ -62,7 +52,6 @@ internal static class ToolCommandFactory
         return command;
     }
 
-    /// <summary>Adds an option for one tool parameter and returns a reader that extracts its parsed value.</summary>
     private static (string ArgKey, Func<ParseResult, object?> Read) AddOption(
         Command command,
         string argKey,

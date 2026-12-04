@@ -4,9 +4,6 @@ using static SqlToAi.Tests.Mcp.ToolDispatcherTestHelper;
 
 namespace SqlToAi.Tests.Mcp;
 
-/// <summary>
-/// Unit tests for <see cref="ToolDispatcher"/> query execution output formatting, redaction blocks, and token info.
-/// </summary>
 public sealed class ToolDispatcherExecutionTests
 {
 

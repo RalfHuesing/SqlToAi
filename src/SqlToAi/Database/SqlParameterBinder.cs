@@ -5,21 +5,8 @@ using System.Text.Json;
 
 namespace SqlToAi.Database;
 
-/// <summary>
-/// Binds SQL parameters from dynamic JSON inputs or dictionaries to ADO.NET <see cref="DbCommand"/> objects.
-/// Supports automatic type detection (primitives, ISO-8601 dates, Guids) as well as explicit type overrides
-/// via structured JSON parameter objects (e.g. <c>{"value": "123", "dbType": "AnsiString"}</c>).
-/// </summary>
 public static class SqlParameterBinder
 {
-    /// <summary>
-    /// Binds the given parameters object or JSON structure to the target <see cref="DbCommand"/>.
-    /// </summary>
-    /// <param name="command">The target database command.</param>
-    /// <param name="rawParameters">
-    /// The parameters object, which can be an <see cref="IDictionary{TKey, TValue}"/>,
-    /// a <see cref="JsonElement"/> representing a JSON object, or a JSON string.
-    /// </param>
     public static void BindParameters(DbCommand command, object? rawParameters)
     {
         ArgumentNullException.ThrowIfNull(command);

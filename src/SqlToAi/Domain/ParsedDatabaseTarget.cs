@@ -1,6 +1,5 @@
 namespace SqlToAi.Domain;
 
-/// <summary>A syntactically valid qualified target before its server alias is resolved.</summary>
 public sealed record ParsedDatabaseTarget
 {
     internal ParsedDatabaseTarget(string serverAlias, string databaseName)

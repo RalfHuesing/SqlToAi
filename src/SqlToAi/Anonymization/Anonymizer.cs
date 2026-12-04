@@ -6,40 +6,22 @@ using SqlToAi.Domain;
 
 namespace SqlToAi.Anonymization;
 
-/// <summary>
-/// Implements on-the-fly string anonymization to protect PII data before sharing with AI agents.
-/// </summary>
 public sealed class Anonymizer : IAnonymizer
 {
     private readonly SqlToAiOptions _options;
     private readonly ITokenVault _tokenVault;
 
-    /// <summary>
-    /// Initializes a new instance of the <see cref="Anonymizer"/> class.
-    /// </summary>
-    /// <param name="options">Options containing the global master switch and the default anonymization mode.</param>
-    /// <param name="tokenVault">Reverse lookup store for tokens produced by <see cref="Tokenize"/>.</param>
     public Anonymizer(IOptions<SqlToAiOptions> options, ITokenVault tokenVault)
     {
         _options = options.Value;
         _tokenVault = tokenVault;
     }
 
-    /// <summary>
-    /// Anonymizes a string value if anonymization is enabled and the column is not excluded.
-    /// Default behavior: every string column is anonymized, except when <see cref="Anonymizer"/>
-    /// itself is globally disabled (<see cref="AnonymizerOptions.Enabled"/>) — column-specific
-    /// exclusions are resolved upstream by the caller, see <see cref="IsColumnExcluded"/>.
-    /// </summary>
-    /// <param name="columnName">The column name containing the value.</param>
-    /// <param name="originalValue">The original string value.</param>
-    /// <returns>The anonymized value, or the original value if anonymization is disabled or excluded.</returns>
     public string Anonymize(string columnName, string originalValue)
     {
         return Anonymize(originalValue, new AnonymizationColumnContext(null, columnName, null));
     }
 
-    /// <inheritdoc/>
     public string Anonymize(string originalValue, AnonymizationColumnContext context)
     {
         if (string.IsNullOrEmpty(originalValue) || IsColumnExcluded(context))
@@ -50,7 +32,6 @@ public sealed class Anonymizer : IAnonymizer
         return RunAnonymization(originalValue, _options.Anonymizer.DefaultMode);
     }
 
-    /// <inheritdoc/>
     public string Tokenize(string originalValue, AnonymizationColumnContext context, DatabaseTargetContext target)
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -68,12 +49,8 @@ public sealed class Anonymizer : IAnonymizer
         return _tokenVault.GetOrAddToken(originalValue, tokenization.Prefix, tokenization.Suffix, target);
     }
 
-    // `context` is intentionally unused here — column/table-specific exclusion decisions are made
-    // upstream by callers via the central IAnonymizationRuleProvider (see
-    // QueryExecutionService.Anonymization.cs), which needs async DB access and full
-    // database/schema/table context that this synchronous method does not have. Anonymizer itself
-    // only ever applies the global master switch (AnonymizerOptions.Enabled); there is no local,
-    // per-column exclusion mechanism anymore (removed 2026-07-25, commit 9324ed1, see TD-002).
+    // `context` is intentionally unused: per-column exclusions are decided upstream via
+    // IAnonymizationRuleProvider (needs async DB access); only the global master switch applies here.
     private bool IsColumnExcluded(AnonymizationColumnContext context)
     {
         return !_options.Anonymizer.Enabled;

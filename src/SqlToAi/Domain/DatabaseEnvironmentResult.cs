@@ -2,9 +2,6 @@ using System.Text.Json.Serialization;
 
 namespace SqlToAi.Domain;
 
-/// <summary>
-/// Server and database environment metadata returned by the environment diagnostic service.
-/// </summary>
 public sealed record DatabaseEnvironmentResult(
     [property: JsonPropertyName("target")] string Target,
     [property: JsonPropertyName("product_version")] string? ProductVersion,

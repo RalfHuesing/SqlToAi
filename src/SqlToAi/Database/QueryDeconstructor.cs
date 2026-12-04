@@ -6,10 +6,6 @@ namespace SqlToAi.Database;
 
 internal readonly record struct DeconstructedQuery(string Preamble, string Ctes, string MainSelect);
 
-/// <summary>
-/// Deconstructs SQL queries into Preamble (DECLARE, SET statements), CTE definitions (WITH clauses),
-/// and the main SELECT statement using AST navigation for database-side query comparison and subquery wrapping.
-/// </summary>
 internal static class QueryDeconstructor
 {
     public static DeconstructedQuery Deconstruct(string query)

@@ -4,16 +4,12 @@ using SqlToAi.Domain;
 
 namespace SqlToAi.Database;
 
-/// <summary>
-/// Service that orchestrates equivalence checks and performance measurements to generate an optimization benchmark report.
-/// </summary>
 public sealed class OptimizationBenchmarkService : IOptimizationBenchmarkService
 {
     private readonly IQueryComparisonService _comparisonService;
     private readonly IPerformanceMeasurementService _performanceService;
     private readonly DatabaseTargetResolver _targets;
 
-    /// <summary>Initializes a new instance of <see cref="OptimizationBenchmarkService"/>.</summary>
     public OptimizationBenchmarkService(
         IQueryComparisonService comparisonService,
         IPerformanceMeasurementService performanceService,
@@ -24,7 +20,6 @@ public sealed class OptimizationBenchmarkService : IOptimizationBenchmarkService
         _targets = new DatabaseTargetResolver(options.Value);
     }
 
-    /// <inheritdoc/>
     public Task<Result<OptimizationBenchmarkResult>> BenchmarkOptimizationAsync(
         string databaseName,
         string queryA,
@@ -34,7 +29,6 @@ public sealed class OptimizationBenchmarkService : IOptimizationBenchmarkService
         return BenchmarkOptimizationAsync(new QueryBenchmarkArgs(databaseName, queryA, queryB), cancellationToken);
     }
 
-    /// <inheritdoc/>
     public async Task<Result<OptimizationBenchmarkResult>> BenchmarkOptimizationAsync(
         QueryBenchmarkArgs args,
         CancellationToken cancellationToken = default)

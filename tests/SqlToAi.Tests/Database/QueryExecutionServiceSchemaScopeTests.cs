@@ -7,15 +7,7 @@ using SqlToAi.Domain;
 
 namespace SqlToAi.Tests.Database;
 
-/// <summary>
-/// Schema-scoped exclusion/rule matching regression tests (audit finding â€” see
-/// tasks/audit-2026-07-24/02-anonymisierung-tokenisierung.md, Finding "Ausschluss-/Regel-Abgleich
-/// ist schema-blind â€” gleichnamige Tabelle in anderem Schema erbt fremde Freigabe"). Reproduces the
-/// exact audit scenario: two same-named "Kunden" tables in different schemas, one exempted from
-/// anonymization, the other not. Split into its own file (not a third partial of
-/// <see cref="QueryExecutionServiceTests"/> â€” see <c>MaxPartialClassFiles</c>) reusing the shared
-/// mock DB fakes from <c>QueryExecutionServiceMockDb.cs</c>.
-/// </summary>
+// Regression: a same-named table in another schema must not inherit an exemption from anonymization.
 public sealed class QueryExecutionServiceSchemaScopeTests
 {
     private static QueryExecutionService BuildSchemaScopedService(
