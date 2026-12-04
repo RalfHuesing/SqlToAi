@@ -54,13 +54,13 @@ public sealed class AnonymizationRuleProviderTests
         if (duringOpen) await cancellation.CancelAsync();
 
         var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            provider.IsExcludedAsync(Target("AnyDb"), "dbo", "Customers", "Name", cancellation.Token));
+            provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, "dbo", "Customers", "Name", cancellation.Token));
 
         Assert.Equal(cancellation.Token, exception.CancellationToken);
         Assert.DoesNotContain(queries, query => query.Contains("WHERE [IsActive]", StringComparison.Ordinal));
         factory.ConnectionToReturn = MockConnection.Create([new("%", "Customers", "Name", false)]);
-        Assert.True(await provider.IsExcludedAsync(Target("AnyDb"), "dbo", "Customers", "Name", TestContext.Current.CancellationToken));
-        Assert.True(await provider.IsExcludedAsync(Target("AnyDb"), "dbo", "Customers", "Name", TestContext.Current.CancellationToken));
+        Assert.True(await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, "dbo", "Customers", "Name", TestContext.Current.CancellationToken));
+        Assert.True(await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, "dbo", "Customers", "Name", TestContext.Current.CancellationToken));
         Assert.Equal(2, factory.ConnectionCreatedCount);
     }
 
@@ -82,8 +82,8 @@ public sealed class AnonymizationRuleProviderTests
         var factory = new DummyConnectionFactory(connection);
         var provider = new AnonymizationRuleProvider(factory, Options.Create(BuildOptions()), NullLogger<AnonymizationRuleProvider>.Instance);
 
-        bool first = await provider.IsExcludedAsync(Target("AnyDb"), "dbo", "Customers", "Name", TestContext.Current.CancellationToken);
-        bool second = await provider.IsExcludedAsync(Target("AnyDb"), "dbo", "Customers", "Name", TestContext.Current.CancellationToken);
+        bool first = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, "dbo", "Customers", "Name", TestContext.Current.CancellationToken);
+        bool second = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, "dbo", "Customers", "Name", TestContext.Current.CancellationToken);
 
         Assert.False(first);
         Assert.Equal(first, second);
@@ -126,7 +126,7 @@ public sealed class AnonymizationRuleProviderTests
         var factory = new DummyConnectionFactory();
         var provider = new AnonymizationRuleProvider(factory, Options.Create(options), NullLogger<AnonymizationRuleProvider>.Instance);
 
-        bool excluded = await provider.IsExcludedAsync(Target("AnyDb"), "AnySchema", "AnyTable", "AnyColumn", TestContext.Current.CancellationToken);
+        bool excluded = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, "AnySchema", "AnyTable", "AnyColumn", TestContext.Current.CancellationToken);
 
         Assert.False(excluded);
         Assert.Equal(0, factory.ConnectionCreatedCount);
@@ -140,7 +140,7 @@ public sealed class AnonymizationRuleProviderTests
         var factory = new DummyConnectionFactory(MockConnection.Create(rows));
         var provider = new AnonymizationRuleProvider(factory, Options.Create(options), NullLogger<AnonymizationRuleProvider>.Instance);
 
-        bool excluded = await provider.IsExcludedAsync(Target("AnyDb"), string.Empty, "OtherTable", "OtherColumn", TestContext.Current.CancellationToken);
+        bool excluded = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "OtherTable", "OtherColumn", TestContext.Current.CancellationToken);
 
         Assert.False(excluded);
     }
@@ -153,7 +153,7 @@ public sealed class AnonymizationRuleProviderTests
         var factory = new DummyConnectionFactory(MockConnection.Create(rows));
         var provider = new AnonymizationRuleProvider(factory, Options.Create(options), NullLogger<AnonymizationRuleProvider>.Instance);
 
-        bool excluded = await provider.IsExcludedAsync(Target("AnyDb"), string.Empty, "FakeConsultants", "Phone", TestContext.Current.CancellationToken);
+        bool excluded = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "FakeConsultants", "Phone", TestContext.Current.CancellationToken);
 
         Assert.True(excluded);
     }
@@ -172,8 +172,8 @@ public sealed class AnonymizationRuleProviderTests
         var factory = new DummyConnectionFactory(MockConnection.Create(rows));
         var provider = new AnonymizationRuleProvider(factory, Options.Create(options), NullLogger<AnonymizationRuleProvider>.Instance);
 
-        bool nameExcluded = await provider.IsExcludedAsync(Target("AnyDb"), string.Empty, "FakeConsultants", "FullName", TestContext.Current.CancellationToken);
-        bool phoneExcluded = await provider.IsExcludedAsync(Target("AnyDb"), string.Empty, "FakeConsultants", "Phone", TestContext.Current.CancellationToken);
+        bool nameExcluded = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "FakeConsultants", "FullName", TestContext.Current.CancellationToken);
+        bool phoneExcluded = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "FakeConsultants", "Phone", TestContext.Current.CancellationToken);
 
         Assert.False(nameExcluded); // more specific rule wins -> stays anonymized
         Assert.True(phoneExcluded); // falls back to the wildcard rule -> allowed raw
@@ -188,8 +188,8 @@ public sealed class AnonymizationRuleProviderTests
         var factory = new DummyConnectionFactory(MockConnection.Create(rows));
         var provider = new AnonymizationRuleProvider(factory, Options.Create(options), NullLogger<AnonymizationRuleProvider>.Instance);
 
-        bool emailExcluded = await provider.IsExcludedAsync(Target("FakeHighSecurityDb"), string.Empty, "Contacts", "ContactEmail", TestContext.Current.CancellationToken);
-        bool otherExcluded = await provider.IsExcludedAsync(Target("FakeHighSecurityDb"), string.Empty, "Contacts", "Notes", TestContext.Current.CancellationToken);
+        bool emailExcluded = await provider.IsExcludedAsync(Target("FakeHighSecurityDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Contacts", "ContactEmail", TestContext.Current.CancellationToken);
+        bool otherExcluded = await provider.IsExcludedAsync(Target("FakeHighSecurityDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Contacts", "Notes", TestContext.Current.CancellationToken);
 
         Assert.True(emailExcluded);
         Assert.False(otherExcluded);
@@ -204,15 +204,15 @@ public sealed class AnonymizationRuleProviderTests
         var factory = new DummyConnectionFactory(mockConn);
         var provider = new AnonymizationRuleProvider(factory, Options.Create(options), NullLogger<AnonymizationRuleProvider>.Instance);
 
-        await provider.IsExcludedAsync(Target("AnyDb"), string.Empty, "FakeConsultants", "Phone", TestContext.Current.CancellationToken);
+        await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "FakeConsultants", "Phone", TestContext.Current.CancellationToken);
         Assert.Equal(1, factory.ConnectionCreatedCount);
 
-        await provider.IsExcludedAsync(Target("AnyDb"), string.Empty, "FakeConsultants", "Phone", TestContext.Current.CancellationToken);
+        await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "FakeConsultants", "Phone", TestContext.Current.CancellationToken);
         Assert.Equal(1, factory.ConnectionCreatedCount); // still cached
 
         await Task.Delay(1100, TestContext.Current.CancellationToken);
 
-        await provider.IsExcludedAsync(Target("AnyDb"), string.Empty, "FakeConsultants", "Phone", TestContext.Current.CancellationToken);
+        await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "FakeConsultants", "Phone", TestContext.Current.CancellationToken);
         Assert.Equal(2, factory.ConnectionCreatedCount); // reloaded after TTL
     }
 
@@ -223,7 +223,7 @@ public sealed class AnonymizationRuleProviderTests
         var factory = new DummyConnectionFactory(MockConnection.Create([], simulatedTableName: null));
         var provider = new AnonymizationRuleProvider(factory, Options.Create(options), NullLogger<AnonymizationRuleProvider>.Instance);
 
-        bool excluded = await provider.IsExcludedAsync(Target("AnyDb"), string.Empty, "FakeConsultants", "Phone", TestContext.Current.CancellationToken);
+        bool excluded = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "FakeConsultants", "Phone", TestContext.Current.CancellationToken);
 
         Assert.False(excluded);
     }
@@ -235,7 +235,7 @@ public sealed class AnonymizationRuleProviderTests
         var factory = new DummyConnectionFactory(MockConnection.Create([], new MockConnectionFlags(ThrowException: true)));
         var provider = new AnonymizationRuleProvider(factory, Options.Create(options), NullLogger<AnonymizationRuleProvider>.Instance);
 
-        bool excluded = await provider.IsExcludedAsync(Target("AnyDb"), string.Empty, "FakeConsultants", "Phone", TestContext.Current.CancellationToken);
+        bool excluded = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "FakeConsultants", "Phone", TestContext.Current.CancellationToken);
 
         Assert.False(excluded);
     }
@@ -252,8 +252,8 @@ public sealed class AnonymizationRuleProviderTests
         var logger = new CapturingLogger<AnonymizationRuleProvider>();
         var provider = new AnonymizationRuleProvider(factory, Options.Create(BuildOptions()), logger);
 
-        bool first = await provider.IsExcludedAsync(Target("AnyDb"), "dbo", "Customers", "Name", TestContext.Current.CancellationToken);
-        bool second = await provider.IsExcludedAsync(Target("AnyDb"), "dbo", "Customers", "Name", TestContext.Current.CancellationToken);
+        bool first = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, "dbo", "Customers", "Name", TestContext.Current.CancellationToken);
+        bool second = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, "dbo", "Customers", "Name", TestContext.Current.CancellationToken);
 
         Assert.False(first);
         Assert.False(second);
@@ -294,8 +294,8 @@ public sealed class AnonymizationRuleProviderTests
         var logger = new CapturingLogger<AnonymizationRuleProvider>();
         var provider = new AnonymizationRuleProvider(factory, Options.Create(options), logger);
 
-        bool first = await provider.IsExcludedAsync(Target("AnyDb"), "dbo", "Customers", "Name", TestContext.Current.CancellationToken);
-        bool second = await provider.IsExcludedAsync(Target("AnyDb"), "dbo", "Customers", "Name", TestContext.Current.CancellationToken);
+        bool first = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, "dbo", "Customers", "Name", TestContext.Current.CancellationToken);
+        bool second = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, "dbo", "Customers", "Name", TestContext.Current.CancellationToken);
         await accepted.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
         Assert.False(first);
@@ -326,8 +326,8 @@ public sealed class AnonymizationRuleProviderTests
         var factory = new DummyConnectionFactory(MockConnection.Create(rows, new MockConnectionFlags(HasSchemaPatternColumn: true)));
         var provider = new AnonymizationRuleProvider(factory, Options.Create(options), NullLogger<AnonymizationRuleProvider>.Instance);
 
-        bool dboExcluded = await provider.IsExcludedAsync(Target("AnyDb"), "dbo", "Kunden", "Email", TestContext.Current.CancellationToken);
-        bool archivExcluded = await provider.IsExcludedAsync(Target("AnyDb"), "Archiv", "Kunden", "Email", TestContext.Current.CancellationToken);
+        bool dboExcluded = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, "dbo", "Kunden", "Email", TestContext.Current.CancellationToken);
+        bool archivExcluded = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, "Archiv", "Kunden", "Email", TestContext.Current.CancellationToken);
 
         // The rule is scoped to schema "dbo" only; the same-named table in schema "Archiv" must
         // stay anonymized (no matching rule for it).
@@ -346,8 +346,8 @@ public sealed class AnonymizationRuleProviderTests
         var factory = new DummyConnectionFactory(MockConnection.Create(rows, new MockConnectionFlags(HasSchemaPatternColumn: false)));
         var provider = new AnonymizationRuleProvider(factory, Options.Create(options), NullLogger<AnonymizationRuleProvider>.Instance);
 
-        bool dboExcluded = await provider.IsExcludedAsync(Target("AnyDb"), "dbo", "Kunden", "Email", TestContext.Current.CancellationToken);
-        bool archivExcluded = await provider.IsExcludedAsync(Target("AnyDb"), "Archiv", "Kunden", "Email", TestContext.Current.CancellationToken);
+        bool dboExcluded = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, "dbo", "Kunden", "Email", TestContext.Current.CancellationToken);
+        bool archivExcluded = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, "Archiv", "Kunden", "Email", TestContext.Current.CancellationToken);
 
         Assert.True(dboExcluded);
         Assert.True(archivExcluded);
@@ -380,7 +380,7 @@ public sealed class AnonymizationRuleProviderTests
         var factory = new DummyConnectionFactory(MockConnection.Create(rows));
         var provider = new AnonymizationRuleProvider(factory, Options.Create(options), NullLogger<AnonymizationRuleProvider>.Instance);
 
-        bool excluded = await provider.IsExcludedAsync(Target("StagingDB"), "dbo", "Mitarbeiter", "SSN", TestContext.Current.CancellationToken);
+        bool excluded = await provider.IsExcludedAsync(Target("StagingDB"), AccessLevel.ReadOnlyAnonymized, "dbo", "Mitarbeiter", "SSN", TestContext.Current.CancellationToken);
 
         Assert.False(excluded); // must stay anonymized -> NOT excluded, despite the broad StagingDB rule
     }
@@ -400,7 +400,7 @@ public sealed class AnonymizationRuleProviderTests
         var factory = new DummyConnectionFactory(MockConnection.Create(rows));
         var provider = new AnonymizationRuleProvider(factory, Options.Create(options), NullLogger<AnonymizationRuleProvider>.Instance);
 
-        bool nameExcluded = await provider.IsExcludedAsync(Target("AnyDb"), string.Empty, "FakeConsultants", "FullName", TestContext.Current.CancellationToken);
+        bool nameExcluded = await provider.IsExcludedAsync(Target("AnyDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "FakeConsultants", "FullName", TestContext.Current.CancellationToken);
 
         Assert.False(nameExcluded); // the dominating, more specific rule wins -> stays anonymized
     }
@@ -423,7 +423,7 @@ public sealed class AnonymizationRuleProviderTests
         var factory = new DummyConnectionFactory(MockConnection.Create(rows));
         var provider = new AnonymizationRuleProvider(factory, Options.Create(options), NullLogger<AnonymizationRuleProvider>.Instance);
 
-        bool excludedFoo = await provider.IsExcludedAsync(Target("SpecificDb"), "dbo", "AnyTable", "Foo", TestContext.Current.CancellationToken);
+        bool excludedFoo = await provider.IsExcludedAsync(Target("SpecificDb"), AccessLevel.ReadOnlyAnonymized, "dbo", "AnyTable", "Foo", TestContext.Current.CancellationToken);
 
         Assert.False(excludedFoo); // both candidates are protective, so either pick keeps it anonymized
     }
@@ -444,7 +444,7 @@ public sealed class AnonymizationRuleProviderTests
         var factory = new DummyConnectionFactory(MockConnection.Create(rows));
         var provider = new AnonymizationRuleProvider(factory, Options.Create(options), NullLogger<AnonymizationRuleProvider>.Instance);
 
-        bool excludedFoo = await provider.IsExcludedAsync(Target("SpecificDb"), "dbo", "AnyTable", "Foo", TestContext.Current.CancellationToken);
+        bool excludedFoo = await provider.IsExcludedAsync(Target("SpecificDb"), AccessLevel.ReadOnlyAnonymized, "dbo", "AnyTable", "Foo", TestContext.Current.CancellationToken);
 
         Assert.True(excludedFoo); // both candidates are permissive, so either pick allows raw output
     }

@@ -231,7 +231,7 @@ public sealed class SchemaServiceBatchTests
     {
         internal List<string> Columns { get; } = [];
 
-        public Task<bool> IsExcludedAsync(SqlToAi.Domain.DatabaseTargetContext target, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default, SqlToAi.Domain.AccessLevel accessLevel = SqlToAi.Domain.AccessLevel.None)
+        public Task<bool> IsExcludedAsync(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Domain.AccessLevel loginLevel, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default)
         {
             Assert.Equal(TestConstants.DatabaseName, target.DatabaseName);
             Assert.Equal(TestTargets.ServerAlias, target.ServerAlias);

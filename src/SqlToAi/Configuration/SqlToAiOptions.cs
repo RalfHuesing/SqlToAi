@@ -48,6 +48,9 @@ public sealed class LevelLoginOptions
     public string? Password { get; set; } = string.Empty;
     public bool IntegratedSecurity { get; set; }
 
+    // A sysadmin or CONTROL SERVER login bypasses the database permissions that define its level; it is rejected unless allowed here.
+    public bool AllowServerAdmin { get; set; }
+
     public bool IsConfigured => Enabled && (IntegratedSecurity || !string.IsNullOrWhiteSpace(UserId));
 }
 
@@ -73,6 +76,8 @@ public sealed class LevelLoginsOptions
 public sealed class DiscoveryOptions
 {
     public int CacheTtlSeconds { get; set; } = 60;
+
+    public int CommandTimeoutSeconds { get; set; } = 30;
 }
 
 public sealed class SchemaBatchOptions

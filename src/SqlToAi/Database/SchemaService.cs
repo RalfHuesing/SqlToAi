@@ -13,9 +13,6 @@ namespace SqlToAi.Database;
 
 #pragma warning disable CA1848 // Use the LoggerMessage delegates
 
-/// <summary>
-/// Implements database schema and object exploration queries, returning cleanly formatted Markdown.
-/// </summary>
 public sealed class SchemaService : ISchemaService
 {
     private readonly IDatabaseConnectionFactory _connectionFactory;
@@ -26,9 +23,6 @@ public sealed class SchemaService : ISchemaService
     private readonly ILogger<SchemaService> _logger;
     private readonly TableSchemaRenderer _tableSchemaRenderer;
 
-    /// <summary>
-    /// Initializes a new instance of the <see cref="SchemaService"/> class.
-    /// </summary>
     public SchemaService(
         IDatabaseConnectionFactory connectionFactory,
         IAccessLevelProvider accessLevelProvider,
@@ -47,32 +41,34 @@ public sealed class SchemaService : ISchemaService
         _tableSchemaRenderer = new TableSchemaRenderer(metadataProvider, policyResolver);
     }
 
-    private Task<Result<VerifiedTarget>> ResolveAndVerifyTargetAsync(string databaseName, CancellationToken cancellationToken)
-        => WithTargetAsync(databaseName, target => VerifyTargetAsync(target, cancellationToken));
-
-    private sealed record VerifiedTarget(DatabaseTargetContext Target, AccessLevel AccessLevel);
-
-    private async Task<Result<VerifiedTarget>> VerifyTargetAsync(DatabaseTargetContext target, CancellationToken cancellationToken)
+    public async Task<Result<VerifiedSchemaTarget>> VerifyTargetAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(target);
-        var levelResult = await _accessLevelProvider.GetTargetAccessLevelAsync(target, cancellationToken);
-        if (levelResult.IsFailure)
+        var accessResult = await _accessLevelProvider.GetTargetAccessAsync(target, cancellationToken);
+        if (accessResult.IsFailure)
         {
-            return levelResult.Error;
+            return accessResult.Error;
         }
 
-        if (levelResult.Value == AccessLevel.None)
+        if (accessResult.Value.Level == AccessLevel.None)
         {
             return AccessDenied.Error(target);
         }
 
-        return new VerifiedTarget(target, levelResult.Value);
+        return new VerifiedSchemaTarget(target, accessResult.Value);
     }
 
-    private Task<Result<T>> WithTargetAsync<T>(string databaseName, Func<DatabaseTargetContext, Task<Result<T>>> operation)
+    private async Task<Result<VerifiedSchemaTarget>> ResolveAndVerifyTargetAsync(string databaseName, CancellationToken cancellationToken)
     {
         var resolved = _targets.Resolve(databaseName);
-        return resolved.IsFailure ? Task.FromResult(Result<T>.Failure(resolved.Error)) : operation(resolved.Value);
+        return resolved.IsFailure ? resolved.Error : await VerifyTargetAsync(resolved.Value, cancellationToken);
+    }
+
+    private async Task<Result<T>> WithVerifiedTargetAsync<T>(
+        string databaseName, Func<VerifiedSchemaTarget, Task<Result<T>>> operation, CancellationToken cancellationToken)
+    {
+        var verified = await ResolveAndVerifyTargetAsync(databaseName, cancellationToken);
+        return verified.IsFailure ? Result<T>.Failure(verified.Error) : await operation(verified.Value);
     }
 
     public Result<IReadOnlyList<string>> ListServers()
@@ -80,37 +76,38 @@ public sealed class SchemaService : ISchemaService
         return Result<IReadOnlyList<string>>.Success(_targets.ConfiguredServerAliases);
     }
 
-    public async Task<Result<IReadOnlyList<string>>> ListDatabasesAsync(string server, CancellationToken cancellationToken = default)
+    public async Task<Result<DatabaseListing>> ListDatabasesAsync(string server, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(server))
         {
-            return Result<IReadOnlyList<string>>.Failure(SqlToAiError.InvalidParameters("server must not be empty."));
+            return Result<DatabaseListing>.Failure(SqlToAiError.InvalidParameters("server must not be empty."));
         }
 
         var serverResult = _targets.ResolveServerAlias(server);
         if (serverResult.IsFailure)
         {
-            return Result<IReadOnlyList<string>>.Failure(serverResult.Error);
+            return Result<DatabaseListing>.Failure(serverResult.Error);
         }
         string canonicalServer = serverResult.Value;
 
         var databases = await _catalog.ListDatabasesAsync(canonicalServer, cancellationToken);
         if (databases.IsFailure)
         {
-            return Result<IReadOnlyList<string>>.Failure(databases.Error);
+            return Result<DatabaseListing>.Failure(databases.Error);
         }
 
-        return databases.Value
+        IReadOnlyList<string> qualified = databases.Value.Names
             .Select(db => $"{canonicalServer}/{db}")
             .OrderBy(db => db, StringComparer.OrdinalIgnoreCase)
             .ToList();
+        return new DatabaseListing(qualified, databases.Value.Note);
     }
 
-    public async Task<Result<IReadOnlyList<string>>> SearchDatabasesAsync(string server, string searchTerm, CancellationToken cancellationToken = default)
+    public async Task<Result<DatabaseListing>> SearchDatabasesAsync(string server, string searchTerm, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(searchTerm))
         {
-            return Result<IReadOnlyList<string>>.Failure(SqlToAiError.InvalidParameters("search_term must not be empty."));
+            return Result<DatabaseListing>.Failure(SqlToAiError.InvalidParameters("search_term must not be empty."));
         }
 
         var dbsResult = await ListDatabasesAsync(server, cancellationToken);
@@ -119,7 +116,7 @@ public sealed class SchemaService : ISchemaService
             return dbsResult.Error;
         }
 
-        var filtered = dbsResult.Value
+        IReadOnlyList<string> filtered = dbsResult.Value.Names
             .Where(qualified =>
             {
                 var parsed = DatabaseTargetParser.Parse(qualified);
@@ -128,7 +125,7 @@ public sealed class SchemaService : ISchemaService
             })
             .ToList();
 
-        return filtered;
+        return new DatabaseListing(filtered, dbsResult.Value.Note);
     }
 
     public async Task<Result<string>> SearchObjectsAsync(string databaseName, string searchTerm, int? maxResults = null, string? objectType = null, CancellationToken cancellationToken = default)
@@ -139,13 +136,13 @@ public sealed class SchemaService : ISchemaService
             return targetCheck.Error;
         }
         var target = targetCheck.Value.Target;
-        var accessLevel = targetCheck.Value.AccessLevel;
+        var loginLevel = targetCheck.Value.Access.LoginLevel;
 
         int limit = maxResults ?? 100;
         try
         {
-            await using var connection = _connectionFactory.CreateTargetConnection(target, accessLevel);
-            await PrimaryConnection.OpenTargetAsync(connection, target, accessLevel, cancellationToken);
+            await using var connection = _connectionFactory.CreateTargetConnection(target, loginLevel);
+            await PrimaryConnection.OpenTargetAsync(connection, target, loginLevel, cancellationToken);
 
             var rows = await SchemaObjectDiscovery.QueryAsync(connection, $"%{searchTerm}%", objectType, limit, false, cancellationToken);
 
@@ -170,20 +167,15 @@ public sealed class SchemaService : ISchemaService
     }
 
     public Task<Result<IReadOnlyList<SchemaObject>>> GetExportObjectsAsync(string databaseName, CancellationToken cancellationToken = default)
-        => WithTargetAsync(databaseName, target => GetExportObjectsAsync(target, cancellationToken));
+        => WithVerifiedTargetAsync(databaseName, verified => GetExportObjectsAsync(verified, cancellationToken), cancellationToken);
 
-    public async Task<Result<IReadOnlyList<SchemaObject>>> GetExportObjectsAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default)
+    public async Task<Result<IReadOnlyList<SchemaObject>>> GetExportObjectsAsync(VerifiedSchemaTarget verified, CancellationToken cancellationToken = default)
     {
-        var targetCheck = await VerifyTargetAsync(target, cancellationToken);
-        if (targetCheck.IsFailure)
-        {
-            return targetCheck.Error;
-        }
-
+        DatabaseTargetContext target = verified.Target;
         try
         {
-            await using var connection = _connectionFactory.CreateTargetConnection(target, targetCheck.Value.AccessLevel);
-            await PrimaryConnection.OpenTargetAsync(connection, target, targetCheck.Value.AccessLevel, cancellationToken);
+            await using var connection = _connectionFactory.CreateTargetConnection(target, verified.Access.LoginLevel);
+            await PrimaryConnection.OpenTargetAsync(connection, target, verified.Access.LoginLevel, cancellationToken);
             var rows = await SchemaObjectDiscovery.QueryAsync(connection, "%", null, null, true, cancellationToken);
             return rows.Select(row => row.ToSchemaObject()).ToArray();
         }
@@ -195,21 +187,29 @@ public sealed class SchemaService : ISchemaService
     }
 
     public Task<Result<string>> GetExportTriggerDefinitionAsync(string databaseName, SchemaObject trigger, CancellationToken cancellationToken = default)
-        => WithTargetAsync(databaseName, target => GetExportTriggerDefinitionAsync(target, trigger, cancellationToken));
+        => WithVerifiedTargetAsync(databaseName, verified => GetExportTriggerDefinitionAsync(verified, trigger, cancellationToken), cancellationToken);
 
-    public Task<Result<string>> GetExportTriggerDefinitionAsync(DatabaseTargetContext target, SchemaObject trigger, CancellationToken cancellationToken = default)
-        => ExecuteDetailQueryAsync(target, trigger.Identity.DisplayName, "export trigger definition",
+    public Task<Result<string>> GetExportTriggerDefinitionAsync(VerifiedSchemaTarget verified, SchemaObject trigger, CancellationToken cancellationToken = default)
+        => ExecuteDetailQueryAsync(verified, trigger.Identity.DisplayName, "export trigger definition",
             (connection, _, ct) => DetailSchemaRenderer.GetExportTriggerDefinitionAsync(connection, trigger, ct), cancellationToken);
 
-    public Task<Result<IReadOnlyList<SchemaObject>>> GetSelectedExportObjectsAsync(string databaseName, IReadOnlyList<string> objectNames, CancellationToken cancellationToken = default)
-        => WithTargetAsync(databaseName, target => GetSelectedExportObjectsAsync(target, objectNames, cancellationToken));
+    public async Task<Result<IReadOnlyList<SchemaObject>>> GetSelectedExportObjectsAsync(string databaseName, IReadOnlyList<string> objectNames, CancellationToken cancellationToken = default)
+    {
+        var resolved = _targets.Resolve(databaseName);
+        if (resolved.IsFailure) return resolved.Error;
+        if (objectNames.Count == 0) return EmptyExportSelection();
+        var verified = await VerifyTargetAsync(resolved.Value, cancellationToken);
+        return verified.IsFailure ? verified.Error : await GetSelectedExportObjectsAsync(verified.Value, objectNames, cancellationToken);
+    }
+
+    private static SqlToAiError EmptyExportSelection() => SqlToAiError.InvalidParameters("At least one non-empty object name is required.");
 
     public async Task<Result<IReadOnlyList<SchemaObject>>> GetSelectedExportObjectsAsync(
-        DatabaseTargetContext target, IReadOnlyList<string> objectNames, CancellationToken cancellationToken = default)
+        VerifiedSchemaTarget verified, IReadOnlyList<string> objectNames, CancellationToken cancellationToken = default)
     {
         if (objectNames.Count == 0)
-            return SqlToAiError.InvalidParameters("At least one non-empty object name is required.");
-        var selection = await ResolveObjectsAsync(target, objectNames, forExport: true, cancellationToken);
+            return EmptyExportSelection();
+        var selection = await ResolveObjectsAsync(verified, objectNames, forExport: true, cancellationToken);
         if (selection.IsFailure) return selection.Error;
         var objects = new List<SchemaObject>();
         var ids = new HashSet<int>();
@@ -223,21 +223,16 @@ public sealed class SchemaService : ISchemaService
 
     internal Task<Result<IReadOnlyList<SchemaObjectSelectionEntry>>> ResolveObjectsAsync(
         string databaseName, IReadOnlyList<string> names, bool forExport, CancellationToken cancellationToken = default)
-        => WithTargetAsync(databaseName, target => ResolveObjectsAsync(target, names, forExport, cancellationToken));
+        => WithVerifiedTargetAsync(databaseName, verified => ResolveObjectsAsync(verified, names, forExport, cancellationToken), cancellationToken);
 
     private async Task<Result<IReadOnlyList<SchemaObjectSelectionEntry>>> ResolveObjectsAsync(
-        DatabaseTargetContext target, IReadOnlyList<string> names, bool forExport, CancellationToken cancellationToken)
+        VerifiedSchemaTarget verified, IReadOnlyList<string> names, bool forExport, CancellationToken cancellationToken)
     {
-        var targetCheck = await VerifyTargetAsync(target, cancellationToken);
-        if (targetCheck.IsFailure)
-        {
-            return targetCheck.Error;
-        }
-
+        DatabaseTargetContext target = verified.Target;
         try
         {
-            await using var connection = _connectionFactory.CreateTargetConnection(target, targetCheck.Value.AccessLevel);
-            await PrimaryConnection.OpenTargetAsync(connection, target, targetCheck.Value.AccessLevel, cancellationToken);
+            await using var connection = _connectionFactory.CreateTargetConnection(target, verified.Access.LoginLevel);
+            await PrimaryConnection.OpenTargetAsync(connection, target, verified.Access.LoginLevel, cancellationToken);
             return Result<IReadOnlyList<SchemaObjectSelectionEntry>>.Success(
                 await SchemaObjectSelection.ResolveAsync(connection, names, forExport, cancellationToken));
         }
@@ -265,13 +260,13 @@ public sealed class SchemaService : ISchemaService
         var targetCheck = await ResolveAndVerifyTargetAsync(databaseName, cancellationToken);
         if (targetCheck.IsFailure) return targetCheck.Error;
         var target = targetCheck.Value.Target;
-        var accessLevel = targetCheck.Value.AccessLevel;
+        var access = targetCheck.Value.Access;
 
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await using var connection = _connectionFactory.CreateTargetConnection(target, accessLevel);
-            await PrimaryConnection.OpenTargetAsync(connection, target, accessLevel, cancellationToken);
+            await using var connection = _connectionFactory.CreateTargetConnection(target, access.LoginLevel);
+            await PrimaryConnection.OpenTargetAsync(connection, target, access.LoginLevel, cancellationToken);
             var selected = await SchemaObjectSelection.ResolveAsync(connection, normalized.Value, false, cancellationToken);
             return await SchemaBatchComposer.ComposeAsync(selected, _options.SchemaBatch.MaxResponseBytes,
                 async (item, ct) =>
@@ -279,7 +274,7 @@ public sealed class SchemaService : ISchemaService
                     try
                     {
                         string type = item.Identity.Kind switch { SchemaObjectKind.Table => "U", SchemaObjectKind.View => "V", _ => "P" };
-                        return Result<string>.Success(await RenderPrimarySchemaAsync(connection, target, accessLevel, item.Identity.QualifiedName, type, null, ct, item.Identity));
+                        return Result<string>.Success(await RenderPrimarySchemaAsync(connection, target, access, item.Identity.QualifiedName, type, null, ct, item.Identity));
                     }
                     catch (OperationCanceledException) { throw; }
                     catch (Exception ex) when (ex is not PrimaryConnectionException)
@@ -298,26 +293,21 @@ public sealed class SchemaService : ISchemaService
     }
 
     public Task<Result<string>> GetExportSchemaAsync(string databaseName, SchemaRenderingContext context, CancellationToken cancellationToken = default)
-        => WithTargetAsync(databaseName, target => GetExportSchemaAsync(target, context, cancellationToken));
+        => WithVerifiedTargetAsync(databaseName, verified => GetExportSchemaAsync(verified, context, cancellationToken), cancellationToken);
 
-    public Task<Result<string>> GetExportSchemaAsync(DatabaseTargetContext target, SchemaRenderingContext context, CancellationToken cancellationToken = default)
-        => GetSchemaCoreAsync(target, context.Source.QualifiedName, context, cancellationToken);
+    public Task<Result<string>> GetExportSchemaAsync(VerifiedSchemaTarget verified, SchemaRenderingContext context, CancellationToken cancellationToken = default)
+        => GetSchemaCoreAsync(verified, context.Source.QualifiedName, context, cancellationToken);
 
     private Task<Result<string>> GetSchemaCoreAsync(string databaseName, string objectName, SchemaRenderingContext? context, CancellationToken cancellationToken)
-        => WithTargetAsync(databaseName, target => GetSchemaCoreAsync(target, objectName, context, cancellationToken));
+        => WithVerifiedTargetAsync(databaseName, verified => GetSchemaCoreAsync(verified, objectName, context, cancellationToken), cancellationToken);
 
-    private async Task<Result<string>> GetSchemaCoreAsync(DatabaseTargetContext target, string objectName, SchemaRenderingContext? context, CancellationToken cancellationToken)
+    private async Task<Result<string>> GetSchemaCoreAsync(VerifiedSchemaTarget verified, string objectName, SchemaRenderingContext? context, CancellationToken cancellationToken)
     {
-        var targetCheck = await VerifyTargetAsync(target, cancellationToken);
-        if (targetCheck.IsFailure)
-        {
-            return targetCheck.Error;
-        }
-
+        DatabaseTargetContext target = verified.Target;
         try
         {
-            await using var connection = _connectionFactory.CreateTargetConnection(target, targetCheck.Value.AccessLevel);
-            await PrimaryConnection.OpenTargetAsync(connection, target, targetCheck.Value.AccessLevel, cancellationToken);
+            await using var connection = _connectionFactory.CreateTargetConnection(target, verified.Access.LoginLevel);
+            await PrimaryConnection.OpenTargetAsync(connection, target, verified.Access.LoginLevel, cancellationToken);
 
             // 1. Identify object type
             var typeCode = await DatabaseCommandExecutor.QueryFirstOrDefaultAsync<string?>(
@@ -330,7 +320,7 @@ public sealed class SchemaService : ISchemaService
                 return SqlToAiError.ObjectNotFound(objectName);
             }
 
-            return await RenderPrimarySchemaAsync(connection, target, targetCheck.Value.AccessLevel, objectName, typeCode, context, cancellationToken);
+            return await RenderPrimarySchemaAsync(connection, target, verified.Access, objectName, typeCode, context, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -343,14 +333,14 @@ public sealed class SchemaService : ISchemaService
         }
     }
 
-    private async Task<string> RenderPrimarySchemaAsync(DbConnection connection, DatabaseTargetContext target, AccessLevel accessLevel, string objectName,
+    private async Task<string> RenderPrimarySchemaAsync(DbConnection connection, DatabaseTargetContext target, TargetAccess access, string objectName,
         string typeCode, SchemaRenderingContext? context, CancellationToken cancellationToken, SchemaObjectIdentity? interactiveIdentity = null)
     {
         if (typeCode == "U")
-            return await _tableSchemaRenderer.GetTableSchemaMarkdownAsync(connection, target, accessLevel, objectName, cancellationToken, context, interactiveIdentity);
+            return await _tableSchemaRenderer.GetTableSchemaMarkdownAsync(connection, target, access, objectName, cancellationToken, context, interactiveIdentity);
         if (typeCode == "V")
         {
-            string table = await _tableSchemaRenderer.GetTableSchemaMarkdownAsync(connection, target, accessLevel, objectName, cancellationToken, context, interactiveIdentity);
+            string table = await _tableSchemaRenderer.GetTableSchemaMarkdownAsync(connection, target, access, objectName, cancellationToken, context, interactiveIdentity);
             return table + await TableSchemaRenderer.GetViewDefinitionMarkdownAsync(connection, objectName, cancellationToken);
         }
         return await TableSchemaRenderer.GetRoutineSchemaMarkdownAsync(connection, objectName, cancellationToken, context);
@@ -367,38 +357,38 @@ public sealed class SchemaService : ISchemaService
             cancellationToken);
 
     public Task<Result<string>> GetExportSchemaForeignKeysAsync(string databaseName, SchemaRenderingContext context, CancellationToken cancellationToken = default)
-        => WithTargetAsync(databaseName, target => GetExportSchemaForeignKeysAsync(target, context, cancellationToken));
+        => WithVerifiedTargetAsync(databaseName, verified => GetExportSchemaForeignKeysAsync(verified, context, cancellationToken), cancellationToken);
 
-    public Task<Result<string>> GetExportSchemaForeignKeysAsync(DatabaseTargetContext target, SchemaRenderingContext context, CancellationToken cancellationToken = default)
-        => ExecuteDetailQueryAsync(target, context.Source.DisplayName, "foreign keys",
+    public Task<Result<string>> GetExportSchemaForeignKeysAsync(VerifiedSchemaTarget verified, SchemaRenderingContext context, CancellationToken cancellationToken = default)
+        => ExecuteDetailQueryAsync(verified, context.Source.DisplayName, "foreign keys",
             (connection, selectedTarget, ct) => DetailSchemaRenderer.GetSchemaForeignKeysAsync(connection, context.Source.QualifiedName, selectedTarget.QualifiedName, ct, context), cancellationToken);
 
     public Task<Result<string>> GetExportObjectReferencesAsync(string databaseName, SchemaRenderingContext context, CancellationToken cancellationToken = default)
-        => WithTargetAsync(databaseName, target => GetExportObjectReferencesAsync(target, context, cancellationToken));
+        => WithVerifiedTargetAsync(databaseName, verified => GetExportObjectReferencesAsync(verified, context, cancellationToken), cancellationToken);
 
-    public Task<Result<string>> GetExportObjectReferencesAsync(DatabaseTargetContext target, SchemaRenderingContext context, CancellationToken cancellationToken = default)
-        => ExecuteDetailQueryAsync(target, context.Source.DisplayName, "referencing entities",
+    public Task<Result<string>> GetExportObjectReferencesAsync(VerifiedSchemaTarget verified, SchemaRenderingContext context, CancellationToken cancellationToken = default)
+        => ExecuteDetailQueryAsync(verified, context.Source.DisplayName, "referencing entities",
             (connection, selectedTarget, ct) => DetailSchemaRenderer.GetObjectReferencesAsync(connection, context.Source.QualifiedName, selectedTarget.QualifiedName, ct, context), cancellationToken);
 
     public Task<Result<string>> GetExportSchemaIndexesAsync(string databaseName, SchemaRenderingContext context, CancellationToken cancellationToken = default)
-        => WithTargetAsync(databaseName, target => GetExportSchemaIndexesAsync(target, context, cancellationToken));
+        => WithVerifiedTargetAsync(databaseName, verified => GetExportSchemaIndexesAsync(verified, context, cancellationToken), cancellationToken);
 
-    public Task<Result<string>> GetExportSchemaIndexesAsync(DatabaseTargetContext target, SchemaRenderingContext context, CancellationToken cancellationToken = default)
-        => ExecuteDetailQueryAsync(target, context.Source.DisplayName, "indexes",
+    public Task<Result<string>> GetExportSchemaIndexesAsync(VerifiedSchemaTarget verified, SchemaRenderingContext context, CancellationToken cancellationToken = default)
+        => ExecuteDetailQueryAsync(verified, context.Source.DisplayName, "indexes",
             (connection, selectedTarget, ct) => DetailSchemaRenderer.GetSchemaIndexesAsync(connection, context.Source.QualifiedName, selectedTarget.QualifiedName, ct, context), cancellationToken);
 
     public Task<Result<string>> GetExportSchemaConstraintsAsync(string databaseName, SchemaRenderingContext context, CancellationToken cancellationToken = default)
-        => WithTargetAsync(databaseName, target => GetExportSchemaConstraintsAsync(target, context, cancellationToken));
+        => WithVerifiedTargetAsync(databaseName, verified => GetExportSchemaConstraintsAsync(verified, context, cancellationToken), cancellationToken);
 
-    public Task<Result<string>> GetExportSchemaConstraintsAsync(DatabaseTargetContext target, SchemaRenderingContext context, CancellationToken cancellationToken = default)
-        => ExecuteDetailQueryAsync(target, context.Source.DisplayName, "constraints",
+    public Task<Result<string>> GetExportSchemaConstraintsAsync(VerifiedSchemaTarget verified, SchemaRenderingContext context, CancellationToken cancellationToken = default)
+        => ExecuteDetailQueryAsync(verified, context.Source.DisplayName, "constraints",
             (connection, selectedTarget, ct) => DetailSchemaRenderer.GetSchemaConstraintsAsync(connection, context.Source.QualifiedName, selectedTarget.QualifiedName, ct, context), cancellationToken);
 
     public Task<Result<string>> GetExportRoutineParametersAsync(string databaseName, SchemaRenderingContext context, CancellationToken cancellationToken = default)
-        => WithTargetAsync(databaseName, target => GetExportRoutineParametersAsync(target, context, cancellationToken));
+        => WithVerifiedTargetAsync(databaseName, verified => GetExportRoutineParametersAsync(verified, context, cancellationToken), cancellationToken);
 
-    public Task<Result<string>> GetExportRoutineParametersAsync(DatabaseTargetContext target, SchemaRenderingContext context, CancellationToken cancellationToken = default)
-        => ExecuteDetailQueryAsync(target, context.Source.DisplayName, "routine parameters",
+    public Task<Result<string>> GetExportRoutineParametersAsync(VerifiedSchemaTarget verified, SchemaRenderingContext context, CancellationToken cancellationToken = default)
+        => ExecuteDetailQueryAsync(verified, context.Source.DisplayName, "routine parameters",
             (connection, selectedTarget, ct) => DetailSchemaRenderer.GetRoutineParametersAsync(connection, context.Source.QualifiedName, selectedTarget.QualifiedName, ct, context), cancellationToken);
 
     public Task<Result<string>> GetSchemaConstraintsAsync(string databaseName, string tableName, CancellationToken cancellationToken = default) =>
@@ -421,34 +411,24 @@ public sealed class SchemaService : ISchemaService
             (connection, selectedTarget, ct) => DetailSchemaRenderer.GetRoutineParametersAsync(connection, routineName, selectedTarget.QualifiedName, ct),
             cancellationToken);
 
-    /// <summary>
-    /// Common skeleton for the six detail-query delegations: verify access, open a connection,
-    /// run a single DetailSchemaRenderer call inside a try/catch, log and translate any
-    /// exception while preserving safe connection errors and existing query-error handling.
-    /// </summary>
     private Task<Result<string>> ExecuteDetailQueryAsync(
         string databaseName, string objectName, string operationName,
         Func<DbConnection, DatabaseTargetContext, CancellationToken, Task<Result<string>>> query,
         CancellationToken cancellationToken)
-        => WithTargetAsync(databaseName, target => ExecuteDetailQueryAsync(target, objectName, operationName, query, cancellationToken));
+        => WithVerifiedTargetAsync(databaseName, verified => ExecuteDetailQueryAsync(verified, objectName, operationName, query, cancellationToken), cancellationToken);
 
     private async Task<Result<string>> ExecuteDetailQueryAsync(
-        DatabaseTargetContext target,
+        VerifiedSchemaTarget verified,
         string objectName,
         string operationName,
         Func<DbConnection, DatabaseTargetContext, CancellationToken, Task<Result<string>>> query,
         CancellationToken cancellationToken)
     {
-        var targetCheck = await VerifyTargetAsync(target, cancellationToken);
-        if (targetCheck.IsFailure)
-        {
-            return targetCheck.Error;
-        }
-
+        DatabaseTargetContext target = verified.Target;
         try
         {
-            await using var connection = _connectionFactory.CreateTargetConnection(target, targetCheck.Value.AccessLevel);
-            await PrimaryConnection.OpenTargetAsync(connection, target, targetCheck.Value.AccessLevel, cancellationToken);
+            await using var connection = _connectionFactory.CreateTargetConnection(target, verified.Access.LoginLevel);
+            await PrimaryConnection.OpenTargetAsync(connection, target, verified.Access.LoginLevel, cancellationToken);
             return await query(connection, target, cancellationToken);
         }
         catch (Exception ex)

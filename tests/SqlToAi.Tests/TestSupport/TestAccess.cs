@@ -52,8 +52,22 @@ internal sealed class GrantsLevelSource(SqlToAiOptions options) : ILevelDatabase
             }
         }
 
-        return Task.FromResult(new LevelDatabases(names, IsSysAdmin: false));
+        return Task.FromResult(new LevelDatabases(names, IsServerAdmin: false));
     }
+}
+
+internal static class TestAccessExtensions
+{
+    // The policy level only, for tests that do not look at the login level.
+    internal static async Task<Result<AccessLevel>> GetTargetAccessLevelAsync(
+        this IAccessLevelProvider provider, DatabaseTargetContext target, CancellationToken cancellationToken = default)
+    {
+        var access = await provider.GetTargetAccessAsync(target, cancellationToken);
+        return access.IsSuccess ? access.Value.Level : access.Error;
+    }
+
+    internal static TargetAccess AsAccess(this AccessLevel level) =>
+        level == AccessLevel.None ? TargetAccess.None : new TargetAccess(level, level);
 }
 
 internal static class TestAccess

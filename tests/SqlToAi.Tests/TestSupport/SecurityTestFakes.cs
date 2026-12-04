@@ -3,34 +3,27 @@ using SqlToAi.Security;
 
 namespace SqlToAi.Tests.TestSupport;
 
-internal sealed class FakeAccessLevelProvider(AccessLevel level) : IAccessLevelProvider
+internal sealed class FakeAccessLevelProvider(AccessLevel level, AccessLevel? loginLevel = null) : IAccessLevelProvider
 {
     public AccessLevel Level => level;
 
-    public Task<Result<AccessLevel>> GetTargetAccessLevelAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default)
-        => Task.FromResult(Result<AccessLevel>.Success(level));
-}
+    public AccessLevel LoginLevel => loginLevel ?? level;
 
-internal sealed class FakeSecurityGuard(bool isAllowed)
-{
-    public bool IsAllowed { get; } = isAllowed;
+    public int Requests { get; private set; }
 
-    public IAccessLevelProvider Apply(IAccessLevelProvider provider) =>
-        IsAllowed ? provider : new FakeAccessLevelProvider(AccessLevel.None);
+    public Task<Result<TargetAccess>> GetTargetAccessAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default)
+    {
+        Requests++;
+        return Task.FromResult(Result<TargetAccess>.Success(level == AccessLevel.None ? TargetAccess.None : new TargetAccess(level, LoginLevel)));
+    }
 }
 
 internal sealed class FailingAccessLevelProvider(SqlToAiError error) : IAccessLevelProvider
 {
-    public Task<Result<AccessLevel>> GetTargetAccessLevelAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default)
-        => Task.FromResult(Result<AccessLevel>.Failure(error));
+    public Task<Result<TargetAccess>> GetTargetAccessAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result<TargetAccess>.Failure(error));
 }
 
-/// <summary>
-/// Test double for <see cref="IReadOnlyGuard"/> returning a fixed <c>safe</c> result for every
-/// query. Note: pipeline tests prefer the real <see cref="ReadOnlyGuard"/> so the regex-based detection
-/// (sp_executesql, mutating keywords) is exercised end-to-end. This fake is used where a test wants
-/// to bypass the read-only check explicitly.
-/// </summary>
 internal sealed class FakeReadOnlyGuard(bool safe) : IReadOnlyGuard
 {
     public bool IsQuerySafe(string query) => safe;

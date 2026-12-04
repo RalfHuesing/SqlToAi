@@ -100,23 +100,23 @@ internal sealed class SchemaBatchTestFactory : IDatabaseConnectionFactory
         internal List<string> Calls { get; } = [];
         internal List<SqlToAi.Domain.AccessLevel> Levels { get; } = [];
 
-        public Task<string?> GetTableDescriptionAsync(SqlToAi.Domain.DatabaseTargetContext target, string tableName, CancellationToken cancellationToken = default, SqlToAi.Domain.AccessLevel accessLevel = SqlToAi.Domain.AccessLevel.None)
+        public Task<string?> GetTableDescriptionAsync(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Domain.AccessLevel loginLevel, string tableName, CancellationToken cancellationToken = default)
         {
             Calls.Add(tableName);
-            Levels.Add(accessLevel);
+            Levels.Add(loginLevel);
             return Task.FromResult<string?>("enriched table description");
         }
 
-        public Task<IReadOnlyDictionary<string, string>> GetColumnDescriptionsAsync(SqlToAi.Domain.DatabaseTargetContext target, string tableName, CancellationToken cancellationToken = default, SqlToAi.Domain.AccessLevel accessLevel = SqlToAi.Domain.AccessLevel.None)
+        public Task<IReadOnlyDictionary<string, string>> GetColumnDescriptionsAsync(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Domain.AccessLevel loginLevel, string tableName, CancellationToken cancellationToken = default)
         {
-            Levels.Add(accessLevel);
+            Levels.Add(loginLevel);
             return Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string> { ["Secret"] = "enriched column description" });
         }
 
-        public Task<string?> GetTableDescriptionAsync(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Database.SchemaObjectIdentity identity, CancellationToken cancellationToken = default, SqlToAi.Domain.AccessLevel accessLevel = SqlToAi.Domain.AccessLevel.None)
-            => GetTableDescriptionAsync(target, identity.DisplayName, cancellationToken, accessLevel);
+        public Task<string?> GetTableDescriptionAsync(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Domain.AccessLevel loginLevel, SqlToAi.Database.SchemaObjectIdentity identity, CancellationToken cancellationToken = default)
+            => GetTableDescriptionAsync(target, loginLevel, identity.DisplayName, cancellationToken);
 
-        public Task<IReadOnlyDictionary<string, string>> GetColumnDescriptionsAsync(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Database.SchemaObjectIdentity identity, CancellationToken cancellationToken = default, SqlToAi.Domain.AccessLevel accessLevel = SqlToAi.Domain.AccessLevel.None)
-            => GetColumnDescriptionsAsync(target, identity.DisplayName, cancellationToken, accessLevel);
+        public Task<IReadOnlyDictionary<string, string>> GetColumnDescriptionsAsync(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Domain.AccessLevel loginLevel, SqlToAi.Database.SchemaObjectIdentity identity, CancellationToken cancellationToken = default)
+            => GetColumnDescriptionsAsync(target, loginLevel, identity.DisplayName, cancellationToken);
     }
 }

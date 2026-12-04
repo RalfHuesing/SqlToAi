@@ -60,6 +60,29 @@ public sealed class ToolDispatcherTests : IDisposable
 
         Assert.True(schema.ListDatabasesCalled);
         Assert.False(result.IsError);
+        // Without a note the result keeps its plain shape: exactly the JSON list.
+        Assert.Single(result.Content);
+        Assert.Contains(TestConstants.DatabaseName, result.Content[0].Text);
+    }
+
+    [Theory]
+    [InlineData(McpConstants.ToolListDatabases)]
+    [InlineData(McpConstants.ToolSearchDatabases)]
+    public async Task ListingTools_AddTheNoteAsASeparateTextBlock_AndKeepTheJsonListIntact(string tool)
+    {
+        const string note = "Note: The list may be incomplete.";
+        var schema = new FakeSchemaService { ListingNote = note };
+        var dispatcher = BuildDispatcher(schema);
+
+        var result = await dispatcher.DispatchAsync(
+            Call(tool, (McpConstants.ArgServer, TestTargets.ServerAlias), (McpConstants.ArgSearchTerm, "Demo")),
+            TestContext.Current.CancellationToken);
+
+        Assert.False(result.IsError);
+        Assert.Equal(2, result.Content.Count);
+        var names = System.Text.Json.JsonSerializer.Deserialize<string[]>(result.Content[0].Text!);
+        Assert.Equal([TestConstants.DatabaseName], Assert.IsType<string[]>(names));
+        Assert.Equal(note, result.Content[1].Text);
     }
 
     [Fact]

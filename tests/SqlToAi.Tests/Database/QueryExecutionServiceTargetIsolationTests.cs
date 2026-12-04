@@ -13,7 +13,7 @@ namespace SqlToAi.Tests.Database;
 /// <summary>
 /// M2.3 acceptance: alternate and concurrent same-raw-name targets through query execution and
 /// validation use the right endpoint, access level, masking rules and token scope. Uses the real
-/// guard pipeline (real <see cref="QuerySafetyValidator"/> + real <see cref="SecurityGuard"/>),
+/// guard pipeline (real <see cref="QuerySafetyValidator"/> + real <see cref="AccessLevelProvider"/>),
 /// a real <see cref="TokenVault"/>/<see cref="Anonymizer"/>/<see cref="QueryTokenResolver"/> chain
 /// and target-aware database doubles with distinct rows per owner — not mocked booleans alone.
 /// </summary>

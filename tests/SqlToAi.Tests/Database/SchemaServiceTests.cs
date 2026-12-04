@@ -36,9 +36,74 @@ public sealed class SchemaServiceTests
 
         // Assert
         Assert.True(result.IsSuccess);
-        Assert.Equal(2, result.Value.Count);
-        Assert.Contains(TestConstants.QualifiedDatabaseName, result.Value);
-        Assert.Contains($"{TestTargets.ServerAlias}/SalesDb", result.Value);
+        Assert.Equal(2, result.Value.Names.Count);
+        Assert.Contains(TestConstants.QualifiedDatabaseName, result.Value.Names);
+        Assert.Contains($"{TestTargets.ServerAlias}/SalesDb", result.Value.Names);
+        Assert.Null(result.Value.Note);
+    }
+
+    private sealed class PartialSource(params AccessLevel[] failing) : ILevelDatabaseSource
+    {
+        public Task<LevelDatabases> LoadAsync(string serverAlias, AccessLevel level, CancellationToken cancellationToken) =>
+            failing.Contains(level)
+                ? throw new InvalidOperationException("discovery boom")
+                : Task.FromResult(new LevelDatabases([TestConstants.DatabaseName], IsServerAdmin: false));
+    }
+
+    private static SchemaService CreateServiceWithSource(ILevelDatabaseSource source, params AccessLevel[] configuredLevels)
+    {
+        var options = new SqlToAiOptions().WithNamedServers(TestTargets.ServerAlias);
+        foreach (AccessLevel level in configuredLevels)
+        {
+            options.Logins.Get(level)!.IntegratedSecurity = true;
+        }
+
+        var factory = new DummyConnectionFactory();
+        var catalog = new DatabaseAccessCatalog(source, Options.Create(options), NullLogger<DatabaseAccessCatalog>.Instance);
+        return new SchemaService(
+            factory, new AccessLevelProvider(catalog), catalog,
+            new MetadataProvider(factory, Options.Create(options), NullLogger<MetadataProvider>.Instance),
+            new AlwaysAllowPolicyResolver(), Options.Create(options), NullLogger<SchemaService>.Instance);
+    }
+
+    [Fact]
+    public async Task ListAndSearchDatabases_ShouldCarryTheNoteOfAnIncompleteDiscovery()
+    {
+        var service = CreateServiceWithSource(new PartialSource(AccessLevel.ReadOnly), AccessLevel.ReadWrite, AccessLevel.ReadOnly);
+
+        var listed = await service.ListDatabasesAsync(TestTargets.ServerAlias, TestContext.Current.CancellationToken);
+        var searched = await service.SearchDatabasesAsync(TestTargets.ServerAlias, "Demo", TestContext.Current.CancellationToken);
+
+        Assert.True(listed.IsSuccess);
+        Assert.Contains("ReadOnly", listed.Value.Note);
+        Assert.True(searched.IsSuccess);
+        Assert.Equal(listed.Value.Note, searched.Value.Note);
+    }
+
+    [Fact]
+    public async Task ListDatabases_ShouldExplainTheEmptyList_WhenNoLoginIsConfigured()
+    {
+        var service = CreateServiceWithSource(new PartialSource());
+
+        var listed = await service.ListDatabasesAsync(TestTargets.ServerAlias, TestContext.Current.CancellationToken);
+
+        Assert.True(listed.IsSuccess);
+        Assert.Empty(listed.Value.Names);
+        Assert.Contains("No level login is configured", listed.Value.Note);
+    }
+
+    [Fact]
+    public async Task GetSchemaAsync_ShouldNameTheFailedDiscovery_InsteadOfTheGenericBlock()
+    {
+        var service = CreateServiceWithSource(new PartialSource(AccessLevel.ReadWrite), AccessLevel.ReadWrite);
+
+        var result = await service.GetSchemaAsync(TestConstants.QualifiedDatabaseName, "dbo.Orders", TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsFailure);
+        Assert.Contains("ReadWrite", result.Error.Message);
+        Assert.Contains("discovery", result.Error.Message);
+        Assert.DoesNotContain("AccessLevel: None", result.Error.Message);
+        Assert.DoesNotContain("boom", result.Error.Message);
     }
 
     [Fact]

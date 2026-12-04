@@ -38,8 +38,7 @@ public sealed class QueryExecutionServiceTests
             return new FakeQuerySafetyValidator(error);
         }
         return new FakeQuerySafetyValidator(
-            new FakeSecurityGuard(isAllowed),
-            new FakeAccessLevelProvider(accessLevel),
+            new FakeAccessLevelProvider(isAllowed ? accessLevel : AccessLevel.None),
             new FakeReadOnlyGuard(readOnlySafe));
     }
 
@@ -89,7 +88,6 @@ public sealed class QueryExecutionServiceTests
         var service = new QueryExecutionService(
             factory,
             new FakeQuerySafetyValidator(
-                new FakeSecurityGuard(true),
                 new FakeAccessLevelProvider(AccessLevel.ReadWrite),
                 new FakeReadOnlyGuard(safe: false)),
             new AnonymizationDependencies(new Anonymizer(Options.Create(options), new TokenVault())),
@@ -110,7 +108,6 @@ public sealed class QueryExecutionServiceTests
         var service = new QueryExecutionService(
             factory,
             new FakeQuerySafetyValidator(
-                new FakeSecurityGuard(true),
                 new FakeAccessLevelProvider(AccessLevel.ReadOnly),
                 new FakeReadOnlyGuard(safe: true)),
             new AnonymizationDependencies(new Anonymizer(Options.Create(options), new TokenVault())),
@@ -130,7 +127,6 @@ public sealed class QueryExecutionServiceTests
         var service = new QueryExecutionService(
             new MockQueryConnectionFactory(),
             new FakeQuerySafetyValidator(
-                new FakeSecurityGuard(true),
                 new FakeAccessLevelProvider(AccessLevel.ReadWrite),
                 new FakeReadOnlyGuard(safe: true)),
             new AnonymizationDependencies(new Anonymizer(Options.Create(options), new TokenVault())),

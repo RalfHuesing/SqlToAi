@@ -1,7 +1,11 @@
 using System.Text.Json;
 using SqlToAi.Domain;
+using SqlToAi.Security;
 
 namespace SqlToAi.Database;
+
+// Access verified once for a target. The export operations take it so that a whole export runs at one level and one login.
+public sealed record VerifiedSchemaTarget(DatabaseTargetContext Target, TargetAccess Access);
 
 /// <summary>
 /// Service for querying SQL Server database lists, objects, and schemas, rendering them as Markdown for AI consumption.
@@ -14,22 +18,11 @@ public interface ISchemaService
     /// <returns>A list of canonical server aliases.</returns>
     Result<IReadOnlyList<string>> ListServers();
 
-    /// <summary>
-    /// Lists all allowed databases on the specified server alias.
-    /// </summary>
-    /// <param name="server">The named server alias.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>A list of database names.</returns>
-    Task<Result<IReadOnlyList<string>>> ListDatabasesAsync(string server, CancellationToken cancellationToken = default);
+    Task<Result<DatabaseListing>> ListDatabasesAsync(string server, CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Lists allowed databases matching a search term on the specified server alias.
-    /// </summary>
-    /// <param name="server">The named server alias.</param>
-    /// <param name="searchTerm">The term to search for.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>A list of matching database names.</returns>
-    Task<Result<IReadOnlyList<string>>> SearchDatabasesAsync(string server, string searchTerm, CancellationToken cancellationToken = default);
+    Task<Result<DatabaseListing>> SearchDatabasesAsync(string server, string searchTerm, CancellationToken cancellationToken = default);
+
+    Task<Result<VerifiedSchemaTarget>> VerifyTargetAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Searches for objects (tables, views, procedures, triggers, functions) in the target database.
@@ -128,21 +121,21 @@ public interface ISchemaService
     /// <returns>A Markdown table of parameters.</returns>
     Task<Result<string>> GetRoutineParametersAsync(string databaseName, string routineName, CancellationToken cancellationToken = default);
 
-    Task<Result<IReadOnlyList<SchemaObject>>> GetExportObjectsAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<SchemaObject>>> GetExportObjectsAsync(VerifiedSchemaTarget target, CancellationToken cancellationToken = default);
 
-    Task<Result<IReadOnlyList<SchemaObject>>> GetSelectedExportObjectsAsync(DatabaseTargetContext target, IReadOnlyList<string> objectNames, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<SchemaObject>>> GetSelectedExportObjectsAsync(VerifiedSchemaTarget target, IReadOnlyList<string> objectNames, CancellationToken cancellationToken = default);
 
-    Task<Result<string>> GetExportTriggerDefinitionAsync(DatabaseTargetContext target, SchemaObject trigger, CancellationToken cancellationToken = default);
+    Task<Result<string>> GetExportTriggerDefinitionAsync(VerifiedSchemaTarget target, SchemaObject trigger, CancellationToken cancellationToken = default);
 
-    Task<Result<string>> GetExportSchemaAsync(DatabaseTargetContext target, SchemaRenderingContext context, CancellationToken cancellationToken = default);
+    Task<Result<string>> GetExportSchemaAsync(VerifiedSchemaTarget target, SchemaRenderingContext context, CancellationToken cancellationToken = default);
 
-    Task<Result<string>> GetExportSchemaForeignKeysAsync(DatabaseTargetContext target, SchemaRenderingContext context, CancellationToken cancellationToken = default);
+    Task<Result<string>> GetExportSchemaForeignKeysAsync(VerifiedSchemaTarget target, SchemaRenderingContext context, CancellationToken cancellationToken = default);
 
-    Task<Result<string>> GetExportObjectReferencesAsync(DatabaseTargetContext target, SchemaRenderingContext context, CancellationToken cancellationToken = default);
+    Task<Result<string>> GetExportObjectReferencesAsync(VerifiedSchemaTarget target, SchemaRenderingContext context, CancellationToken cancellationToken = default);
 
-    Task<Result<string>> GetExportSchemaIndexesAsync(DatabaseTargetContext target, SchemaRenderingContext context, CancellationToken cancellationToken = default);
+    Task<Result<string>> GetExportSchemaIndexesAsync(VerifiedSchemaTarget target, SchemaRenderingContext context, CancellationToken cancellationToken = default);
 
-    Task<Result<string>> GetExportSchemaConstraintsAsync(DatabaseTargetContext target, SchemaRenderingContext context, CancellationToken cancellationToken = default);
+    Task<Result<string>> GetExportSchemaConstraintsAsync(VerifiedSchemaTarget target, SchemaRenderingContext context, CancellationToken cancellationToken = default);
 
-    Task<Result<string>> GetExportRoutineParametersAsync(DatabaseTargetContext target, SchemaRenderingContext context, CancellationToken cancellationToken = default);
+    Task<Result<string>> GetExportRoutineParametersAsync(VerifiedSchemaTarget target, SchemaRenderingContext context, CancellationToken cancellationToken = default);
 }

@@ -15,7 +15,7 @@ namespace SqlToAi.Tests.Database;
 /// M2.4 acceptance: script execution resolves the qualified target once at entry, carries one
 /// immutable target context through every preflight batch, connection and batch execution, and
 /// keeps same-raw-name owners isolated under alternating and parallel requests. Uses the real
-/// guard pipeline (<see cref="QuerySafetyValidator"/> + <see cref="SecurityGuard"/> + grant-derived
+/// guard pipeline (<see cref="QuerySafetyValidator"/> + <see cref="AccessLevelProvider"/> + grant-derived
 /// access levels), the real <see cref="QueryExecutionService"/> batch executor and the real
 /// <see cref="TokenVault"/>/<see cref="Anonymizer"/>/<see cref="QueryTokenResolver"/> chain over
 /// target-aware database doubles — not mocked booleans alone.

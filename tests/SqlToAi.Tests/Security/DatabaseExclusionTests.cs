@@ -61,6 +61,34 @@ public sealed class DatabaseExclusionTests
         Assert.False(await IsAllowedAsync(options, "primary", "Unlisted"));
     }
 
+    [Fact]
+    public async Task Access_ShouldFailClosed_WhenAnExclusionPatternTimesOut()
+    {
+        // Many wildcards against a name that cannot match make the pattern evaluation time out.
+        string database = new string('a', 60) + "c";
+        var options = new SqlToAiOptions();
+        options.Servers["primary"] = new NamedServerOptions
+        {
+            Server = "localhost",
+            ExcludedDatabases = ["*a*a*a*a*a*a*a*a*a*a*a*a*b"]
+        };
+        options.Databases.ReadWrite = [$"primary/{database}", "primary/Other"];
+
+        Assert.False(await IsAllowedAsync(options, "primary", database));
+        var listed = await TestAccess.Catalog(options).ListDatabasesAsync("primary", TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(database, listed.Value.Names);
+    }
+
+    [Fact]
+    public async Task Access_ShouldMatchExclusionsOfADatabaseNameWithLineBreaks()
+    {
+        var options = new SqlToAiOptions();
+        options.Servers["primary"] = new NamedServerOptions { Server = "localhost", ExcludedDatabases = ["Private*"] };
+        options.Databases.ReadWrite = ["primary/Private\nDb"];
+
+        Assert.False(await IsAllowedAsync(options, "primary", "Private\nDb"));
+    }
+
     [Theory]
     [InlineData("master")]
     [InlineData("model")]
@@ -87,15 +115,15 @@ public sealed class DatabaseExclusionTests
     [InlineData("Demo_App", "Demo_App*", true)]
     public void MatchesPattern_ShouldEvaluateGlobWildcardsCaseInsensitively(string text, string pattern, bool expected)
     {
-        Assert.Equal(expected, GlobMatcher.IsMatch(text, pattern));
+        Assert.Equal(expected, GlobMatcher.IsMatch(text, pattern, matchOnTimeout: true));
     }
 
     [Theory]
     [InlineData("", "Demo_*")]
     [InlineData("Demo_App", "")]
     [InlineData("", "")]
-    public void MatchesPattern_ShouldReturnFalse_OnTimeoutOrEmptyInput(string text, string pattern)
+    public void MatchesPattern_ShouldReturnFalse_OnEmptyInput(string text, string pattern)
     {
-        Assert.False(GlobMatcher.IsMatch(text, pattern));
+        Assert.False(GlobMatcher.IsMatch(text, pattern, matchOnTimeout: true));
     }
 }

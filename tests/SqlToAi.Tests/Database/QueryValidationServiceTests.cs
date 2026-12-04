@@ -76,8 +76,7 @@ public sealed class QueryValidationServiceTests
         IQuerySafetyValidator safetyValidator = error != null
             ? new FakeQuerySafetyValidator(error)
             : new FakeQuerySafetyValidator(
-                new FakeSecurityGuard(isAllowed),
-                new FakeAccessLevelProvider(accessLevel),
+                new FakeAccessLevelProvider(isAllowed ? accessLevel : AccessLevel.None),
                 new ReadOnlyGuard());
 
         return new QueryValidationService(

@@ -35,7 +35,7 @@ public sealed class ShowplanExecutionService : IShowplanExecutionService
 
     public async Task<Result<string>> ExecuteShowplanAsync(
         DatabaseTargetContext target,
-        AccessLevel accessLevel,
+        AccessLevel loginLevel,
         string query,
         object? parameters = null,
         CancellationToken cancellationToken = default)
@@ -55,8 +55,8 @@ public sealed class ShowplanExecutionService : IShowplanExecutionService
 
         try
         {
-            connection = _connectionFactory.CreateTargetConnection(target, accessLevel, pooling: false);
-            await PrimaryConnection.OpenTargetAsync(connection, target, accessLevel, cancellationToken).ConfigureAwait(false);
+            connection = _connectionFactory.CreateTargetConnection(target, loginLevel, pooling: false);
+            await PrimaryConnection.OpenTargetAsync(connection, target, loginLevel, cancellationToken).ConfigureAwait(false);
 
             // Batch 1: SET SHOWPLAN_XML ON
             await using (var onCmd = connection.CreateCommand())

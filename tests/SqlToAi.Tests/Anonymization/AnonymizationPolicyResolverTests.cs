@@ -2,6 +2,7 @@ using Microsoft.Extensions.Options;
 using SqlToAi.Anonymization;
 using SqlToAi.Configuration;
 using SqlToAi.Domain;
+using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Anonymization;
 
@@ -25,7 +26,7 @@ public sealed class AnonymizationPolicyResolverTests
         options.Anonymizer.Enabled = false;
         var resolver = BuildResolver(options);
 
-        bool result = await resolver.WillAnonymizeAsync(Target, AccessLevel.ReadOnlyAnonymized, "Table", "Column", TestContext.Current.CancellationToken);
+        bool result = await resolver.WillAnonymizeAsync(Target, AccessLevel.ReadOnlyAnonymized.AsAccess(),"Table", "Column", TestContext.Current.CancellationToken);
 
         Assert.False(result);
     }
@@ -35,7 +36,7 @@ public sealed class AnonymizationPolicyResolverTests
     {
         var resolver = BuildResolver(centralExcluded: true);
 
-        bool result = await resolver.WillAnonymizeAsync(Target, AccessLevel.ReadOnlyAnonymized, "FakeConsultants", "Phone", TestContext.Current.CancellationToken);
+        bool result = await resolver.WillAnonymizeAsync(Target, AccessLevel.ReadOnlyAnonymized.AsAccess(),"FakeConsultants", "Phone", TestContext.Current.CancellationToken);
 
         Assert.False(result);
     }
@@ -45,7 +46,7 @@ public sealed class AnonymizationPolicyResolverTests
     {
         var resolver = BuildResolver();
 
-        bool result = await resolver.WillAnonymizeAsync(Target, AccessLevel.ReadOnlyAnonymized, "Customers", "LastName", TestContext.Current.CancellationToken);
+        bool result = await resolver.WillAnonymizeAsync(Target, AccessLevel.ReadOnlyAnonymized.AsAccess(),"Customers", "LastName", TestContext.Current.CancellationToken);
 
         Assert.True(result);
     }
@@ -60,7 +61,7 @@ public sealed class AnonymizationPolicyResolverTests
         var ruleProvider = new FakeRuleProvider(false);
         var resolver = BuildResolver(ruleProvider: ruleProvider);
 
-        bool result = await resolver.WillAnonymizeAsync(Target, accessLevel, "Customers", "LastName", TestContext.Current.CancellationToken);
+        bool result = await resolver.WillAnonymizeAsync(Target, accessLevel.AsAccess(),"Customers", "LastName", TestContext.Current.CancellationToken);
 
         Assert.False(result);
         Assert.Empty(ruleProvider.Levels);
@@ -73,7 +74,7 @@ public sealed class AnonymizationPolicyResolverTests
     {
         var resolver = BuildResolver();
 
-        bool result = await resolver.WillAnonymizeAsync(Target, accessLevel, "Customers", "LastName", TestContext.Current.CancellationToken);
+        bool result = await resolver.WillAnonymizeAsync(Target, accessLevel.AsAccess(),"Customers", "LastName", TestContext.Current.CancellationToken);
 
         Assert.True(result);
     }
@@ -86,8 +87,8 @@ public sealed class AnonymizationPolicyResolverTests
         var ruleProvider = new FakeRuleProvider(false);
         var resolver = BuildResolver(ruleProvider: ruleProvider);
 
-        await resolver.WillAnonymizeAsync(Target, accessLevel, "Customers", "LastName", TestContext.Current.CancellationToken);
-        await resolver.WillAnonymizeAsync(Target, accessLevel, new SqlToAi.Database.SchemaObjectIdentity(1, "dbo", "Customers", SqlToAi.Database.SchemaObjectKind.Table), "LastName", TestContext.Current.CancellationToken);
+        await resolver.WillAnonymizeAsync(Target, accessLevel.AsAccess(),"Customers", "LastName", TestContext.Current.CancellationToken);
+        await resolver.WillAnonymizeAsync(Target, accessLevel.AsAccess(),new SqlToAi.Database.SchemaObjectIdentity(1, "dbo", "Customers", SqlToAi.Database.SchemaObjectKind.Table), "LastName", TestContext.Current.CancellationToken);
 
         Assert.Equal([accessLevel, accessLevel], ruleProvider.Levels);
     }
@@ -120,9 +121,9 @@ public sealed class AnonymizationPolicyResolverTests
     {
         public List<AccessLevel> Levels { get; } = [];
 
-        public Task<bool> IsExcludedAsync(DatabaseTargetContext target, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default, AccessLevel accessLevel = AccessLevel.None)
+        public Task<bool> IsExcludedAsync(DatabaseTargetContext target, AccessLevel loginLevel, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default)
         {
-            Levels.Add(accessLevel);
+            Levels.Add(loginLevel);
             return Task.FromResult(excluded);
         }
     }

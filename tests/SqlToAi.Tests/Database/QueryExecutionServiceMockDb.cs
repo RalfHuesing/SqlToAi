@@ -10,7 +10,7 @@ namespace SqlToAi.Tests.Database;
 
 internal sealed class AlwaysExcludeRuleProvider : IAnonymizationRuleProvider
 {
-    public Task<bool> IsExcludedAsync(SqlToAi.Domain.DatabaseTargetContext target, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default, AccessLevel accessLevel = AccessLevel.None)
+    public Task<bool> IsExcludedAsync(SqlToAi.Domain.DatabaseTargetContext target, AccessLevel loginLevel, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default)
         => Task.FromResult(true);
 }
 
@@ -20,10 +20,10 @@ internal sealed class ColumnNameRuleProvider(string excludedColumn) : IAnonymiza
 
     public List<AccessLevel> Levels { get; } = [];
 
-    public Task<bool> IsExcludedAsync(SqlToAi.Domain.DatabaseTargetContext target, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default, AccessLevel accessLevel = AccessLevel.None)
+    public Task<bool> IsExcludedAsync(SqlToAi.Domain.DatabaseTargetContext target, AccessLevel loginLevel, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default)
     {
         Lookups.Add((schemaName, tableName, columnName));
-        Levels.Add(accessLevel);
+        Levels.Add(loginLevel);
         return Task.FromResult(string.Equals(columnName, excludedColumn, StringComparison.OrdinalIgnoreCase));
     }
 }
@@ -38,7 +38,7 @@ internal sealed class ColumnNameRuleProvider(string excludedColumn) : IAnonymiza
 /// </summary>
 internal sealed class SchemaScopedRuleProvider(string excludedSchema) : IAnonymizationRuleProvider
 {
-    public Task<bool> IsExcludedAsync(SqlToAi.Domain.DatabaseTargetContext target, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default, AccessLevel accessLevel = AccessLevel.None)
+    public Task<bool> IsExcludedAsync(SqlToAi.Domain.DatabaseTargetContext target, AccessLevel loginLevel, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default)
         => Task.FromResult(string.Equals(schemaName, excludedSchema, StringComparison.OrdinalIgnoreCase));
 }
 
@@ -105,14 +105,6 @@ internal sealed class FakeQuerySafetyValidator : IQuerySafetyValidator
         _delegate = new QuerySafetyValidator(accessLevelProvider, readOnlyGuard);
     }
 
-    public FakeQuerySafetyValidator(
-        FakeSecurityGuard targetAllowance,
-        IAccessLevelProvider accessLevelProvider,
-        IReadOnlyGuard readOnlyGuard)
-        : this(targetAllowance.Apply(accessLevelProvider), readOnlyGuard)
-    {
-    }
-
     /// <summary>Convenience overload for tests that don't care which access level the pipeline
     /// sees, only that it returns the configured success result for any input that the
     /// query checks (empty query, multi-statement, read-only guard) accept. Used by tests
@@ -141,8 +133,7 @@ internal sealed class FakeQuerySafetyValidator : IQuerySafetyValidator
         return error != null
             ? new FakeQuerySafetyValidator(error)
             : new FakeQuerySafetyValidator(
-                new FakeSecurityGuard(isAllowed),
-                new FakeAccessLevelProvider(accessLevel),
+                new FakeAccessLevelProvider(isAllowed ? accessLevel : AccessLevel.None),
                 new ReadOnlyGuard());
     }
 

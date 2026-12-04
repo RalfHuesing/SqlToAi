@@ -159,7 +159,7 @@ internal sealed class ComposedTargetFixture
             ct.ThrowIfCancellationRequested();
             string sql = command.CommandText;
             if (target is null && sql == SqlLevelDatabaseSource.DiscoverySql)
-                return new FakeDbDataReader(["name", "IsSysAdmin"],
+                return new FakeDbDataReader(["name", "IsServerAdmin"],
                     AccessibleDatabases(owner, level).Select(name => new object?[] { name, 0 }).ToArray());
             if (target is null) throw new InvalidOperationException("Unexpected catalog command in composed fixture.");
             if (sql.StartsWith("SELECT QUOTENAME(OBJECT_SCHEMA_NAME", StringComparison.Ordinal))

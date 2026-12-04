@@ -71,20 +71,20 @@ public sealed class ExplainQueryService : IExplainQueryService
             return Result<ExplainQueryResult>.Failure(statementValidation.Error);
         }
 
-        var levelResult = await _accessLevelProvider.GetTargetAccessLevelAsync(target, cancellationToken);
-        if (levelResult.IsFailure)
+        var accessResult = await _accessLevelProvider.GetTargetAccessAsync(target, cancellationToken);
+        if (accessResult.IsFailure)
         {
-            return levelResult.Error;
+            return accessResult.Error;
         }
 
-        AccessLevel accessLevel = levelResult.Value;
-        var accessValidation = _statementGuard.ValidateAccess(target, accessLevel);
+        TargetAccess access = accessResult.Value;
+        var accessValidation = _statementGuard.ValidateAccess(target, access.Level);
         if (accessValidation.IsFailure)
         {
             return Result<ExplainQueryResult>.Failure(accessValidation.Error);
         }
 
-        var showplanResult = await _showplanExecutionService.ExecuteShowplanAsync(target, accessLevel, query, parameters, cancellationToken);
+        var showplanResult = await _showplanExecutionService.ExecuteShowplanAsync(target, access.LoginLevel, query, parameters, cancellationToken);
         if (showplanResult.IsFailure)
         {
             return Result<ExplainQueryResult>.Failure(showplanResult.Error);

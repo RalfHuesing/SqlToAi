@@ -5,6 +5,7 @@ namespace SqlToAi.Domain;
 internal sealed class TtlCache<TKey, TValue> where TKey : notnull
 {
     private readonly ConcurrentDictionary<TKey, Entry> _entries = new();
+    private long _generation;
 
     public Task<TValue> GetOrLoadAsync(
         TKey key,
@@ -26,8 +27,15 @@ internal sealed class TtlCache<TKey, TValue> where TKey : notnull
             return cached.Value;
         }
 
+        long generation = Volatile.Read(ref _generation);
         var value = await loader(cancellationToken);
-        _entries[key] = new Entry(value, DateTime.UtcNow.Add(ttlSelector(value)));
+
+        // An invalidation while the load was in flight means the value may predate it: return it, but do not keep it.
+        if (generation == Volatile.Read(ref _generation))
+        {
+            _entries[key] = new Entry(value, DateTime.UtcNow.Add(ttlSelector(value)));
+        }
+
         return value;
     }
 
@@ -45,11 +53,12 @@ internal sealed class TtlCache<TKey, TValue> where TKey : notnull
 
     public int Clear() => RemoveWhere(static _ => true);
 
-    // A load that is in flight while this runs can still store its result afterwards.
+    // Loads in flight cannot be matched to a key, so any removal discards the results of all of them.
     public int RemoveWhere(Func<TKey, bool> predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
 
+        Interlocked.Increment(ref _generation);
         int removed = 0;
         foreach (TKey key in _entries.Keys)
         {

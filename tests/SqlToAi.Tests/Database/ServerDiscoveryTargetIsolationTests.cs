@@ -60,7 +60,7 @@ public sealed class ServerDiscoveryTargetIsolationTests
                     if (cmd.CommandText.Contains("sys.databases", StringComparison.OrdinalIgnoreCase))
                     {
                         return new FakeDbDataReader(
-                            ["name", "IsSysAdmin"],
+                            ["name", "IsServerAdmin"],
                             [.. visible.Select(name => new object?[] { name, 0 })]);
                     }
 
@@ -147,17 +147,17 @@ public sealed class ServerDiscoveryTargetIsolationTests
 
         var resultAlpha = await service.ListDatabasesAsync("alpha", TestContext.Current.CancellationToken);
         Assert.True(resultAlpha.IsSuccess);
-        Assert.Equal(2, resultAlpha.Value.Count);
-        Assert.Contains("alpha/CustomersDb", resultAlpha.Value);
-        Assert.Contains("alpha/OrdersDb", resultAlpha.Value);
-        Assert.DoesNotContain("beta/FinanceDb", resultAlpha.Value);
+        Assert.Equal(2, resultAlpha.Value.Names.Count);
+        Assert.Contains("alpha/CustomersDb", resultAlpha.Value.Names);
+        Assert.Contains("alpha/OrdersDb", resultAlpha.Value.Names);
+        Assert.DoesNotContain("beta/FinanceDb", resultAlpha.Value.Names);
 
         var resultBeta = await service.ListDatabasesAsync("beta", TestContext.Current.CancellationToken);
         Assert.True(resultBeta.IsSuccess);
-        Assert.Single(resultBeta.Value);
-        Assert.Contains("beta/FinanceDb", resultBeta.Value);
-        Assert.DoesNotContain("alpha/CustomersDb", resultBeta.Value);
-        Assert.DoesNotContain("alpha/OrdersDb", resultBeta.Value);
+        Assert.Single(resultBeta.Value.Names);
+        Assert.Contains("beta/FinanceDb", resultBeta.Value.Names);
+        Assert.DoesNotContain("alpha/CustomersDb", resultBeta.Value.Names);
+        Assert.DoesNotContain("alpha/OrdersDb", resultBeta.Value.Names);
 
         Assert.Equal(2, factory.CatalogConnectionCount);
         Assert.Equal(["alpha", "beta"], factory.OpenedCatalogServers);
@@ -196,7 +196,7 @@ public sealed class ServerDiscoveryTargetIsolationTests
         // ReadWrite failed, so only what the ReadOnly login reaches is listed; its failure could not widen access.
         Assert.True(result.IsSuccess);
         Assert.Equal(2, factory.CatalogConnectionCount);
-        Assert.Equal("alpha/CustomersDb", Assert.Single(result.Value));
+        Assert.Equal("alpha/CustomersDb", Assert.Single(result.Value.Names));
     }
 
     [Fact]
@@ -215,7 +215,7 @@ public sealed class ServerDiscoveryTargetIsolationTests
 
         // The failed SchemaOnly login might have restricted these databases further, so none is listed.
         Assert.True(result.IsSuccess);
-        Assert.Empty(result.Value);
+        Assert.Empty(result.Value.Names);
     }
 
     [Fact]
@@ -229,9 +229,9 @@ public sealed class ServerDiscoveryTargetIsolationTests
         var beta = await service.ListDatabasesAsync("beta", TestContext.Current.CancellationToken);
 
         Assert.True(alpha.IsSuccess);
-        Assert.Equal("alpha/CustomersDb", Assert.Single(alpha.Value));
+        Assert.Equal("alpha/CustomersDb", Assert.Single(alpha.Value.Names));
         Assert.True(beta.IsSuccess);
-        Assert.Equal("beta/FinanceDb", Assert.Single(beta.Value));
+        Assert.Equal("beta/FinanceDb", Assert.Single(beta.Value.Names));
         Assert.Equal(["alpha", "beta"], factory.OpenedCatalogServers);
         Assert.All(factory.OpenedCatalogLevels, level => Assert.Equal(AccessLevel.ReadWriteAnonymized, level));
     }
@@ -341,22 +341,22 @@ public sealed class ServerDiscoveryTargetIsolationTests
 
         var matchOrders = await service.SearchDatabasesAsync("alpha", "ord", TestContext.Current.CancellationToken);
         Assert.True(matchOrders.IsSuccess);
-        Assert.Single(matchOrders.Value);
-        Assert.Equal("alpha/OrdersDb", matchOrders.Value[0]);
+        Assert.Single(matchOrders.Value.Names);
+        Assert.Equal("alpha/OrdersDb", matchOrders.Value.Names[0]);
 
         var matchAll = await service.SearchDatabasesAsync("alpha", "db", TestContext.Current.CancellationToken);
         Assert.True(matchAll.IsSuccess);
-        Assert.Equal(2, matchAll.Value.Count);
-        Assert.Contains("alpha/CustomersDb", matchAll.Value);
-        Assert.Contains("alpha/OrdersDb", matchAll.Value);
+        Assert.Equal(2, matchAll.Value.Names.Count);
+        Assert.Contains("alpha/CustomersDb", matchAll.Value.Names);
+        Assert.Contains("alpha/OrdersDb", matchAll.Value.Names);
 
         var matchNone = await service.SearchDatabasesAsync("alpha", "Finance", TestContext.Current.CancellationToken);
         Assert.True(matchNone.IsSuccess);
-        Assert.Empty(matchNone.Value);
+        Assert.Empty(matchNone.Value.Names);
 
         // Searching for server alias does not match because search operates on raw DB name only
         var matchAlias = await service.SearchDatabasesAsync("alpha", "alpha", TestContext.Current.CancellationToken);
         Assert.True(matchAlias.IsSuccess);
-        Assert.Empty(matchAlias.Value);
+        Assert.Empty(matchAlias.Value.Names);
     }
 }

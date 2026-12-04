@@ -28,8 +28,8 @@ public sealed class SchemaServiceIntegrationTests
         var result = await _fx.SchemaService.ListDatabasesAsync(_server, TestContext.Current.CancellationToken);
 
         Assert.True(result.IsSuccess, IntegrationAssertions.FormatFailure(result));
-        Assert.NotEmpty(result.Value);
-        Assert.Contains(_target, result.Value);
+        Assert.NotEmpty(result.Value.Names);
+        Assert.Contains(_target, result.Value.Names);
     }
 
     [Fact]
@@ -40,8 +40,8 @@ public sealed class SchemaServiceIntegrationTests
         var result = await _fx.SchemaService.SearchDatabasesAsync(_server, prefix, TestContext.Current.CancellationToken);
 
         Assert.True(result.IsSuccess, IntegrationAssertions.FormatFailure(result));
-        Assert.NotEmpty(result.Value);
-        Assert.Contains(_target, result.Value);
+        Assert.NotEmpty(result.Value.Names);
+        Assert.Contains(_target, result.Value.Names);
     }
 
     [Fact]

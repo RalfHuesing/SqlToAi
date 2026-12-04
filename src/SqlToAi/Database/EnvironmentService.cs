@@ -78,22 +78,22 @@ public sealed class EnvironmentService : IEnvironmentService
     {
         ArgumentNullException.ThrowIfNull(target);
 
-        var levelResult = await _accessLevelProvider.GetTargetAccessLevelAsync(target, cancellationToken);
-        if (levelResult.IsFailure)
+        var accessResult = await _accessLevelProvider.GetTargetAccessAsync(target, cancellationToken);
+        if (accessResult.IsFailure)
         {
-            return levelResult.Error;
+            return accessResult.Error;
         }
 
-        AccessLevel accessLevel = levelResult.Value;
-        if (accessLevel == AccessLevel.None)
+        TargetAccess access = accessResult.Value;
+        if (access.Level == AccessLevel.None)
         {
             return AccessDenied.Error(target);
         }
 
         try
         {
-            await using var connection = _connectionFactory.CreateTargetConnection(target, accessLevel);
-            await PrimaryConnection.OpenTargetAsync(connection, target, accessLevel, cancellationToken);
+            await using var connection = _connectionFactory.CreateTargetConnection(target, access.LoginLevel);
+            await PrimaryConnection.OpenTargetAsync(connection, target, access.LoginLevel, cancellationToken);
 
             await using var command = connection.CreateCommand();
             command.CommandText = MetadataQuery;

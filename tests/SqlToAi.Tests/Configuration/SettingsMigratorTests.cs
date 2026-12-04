@@ -82,7 +82,9 @@ public sealed class SettingsMigratorTests
             var global = (JsonObject)section["Logins"]![level.ToString()]!;
             Assert.True((bool?)global["Enabled"]);
             Assert.Equal(string.Empty, (string?)global["UserId"]);
-            Assert.Empty(((JsonObject)section["Servers"]!["primary"]!["Logins"]![level.ToString()]!));
+            var serverLogin = (JsonObject)section["Servers"]!["primary"]!["Logins"]![level.ToString()]!;
+            Assert.False((bool?)Assert.Single(serverLogin).Value);
+            Assert.False((bool?)global["AllowServerAdmin"]);
         }
 
         Assert.Equal(60, (int?)section["Discovery"]!["CacheTtlSeconds"]);
@@ -197,7 +199,8 @@ public sealed class SettingsMigratorTests
         Assert.False((bool?)server["Logins"]!["ReadOnly"]!["Enabled"]);
         Assert.Null(server["Logins"]!["ReadOnly"]!["UserId"]);
         Assert.Equal("w", (string?)server["Logins"]!["ReadWrite"]!["UserId"]);
-        Assert.Empty((JsonObject)server["Logins"]!["SchemaOnly"]!);
+        var schemaOnly = (JsonObject)server["Logins"]!["SchemaOnly"]!;
+        Assert.Equal(nameof(LevelLoginOptions.AllowServerAdmin), Assert.Single(schemaOnly).Key);
     }
 
     [Fact]

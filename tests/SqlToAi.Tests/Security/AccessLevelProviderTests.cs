@@ -12,9 +12,9 @@ public sealed class AccessLevelProviderTests
 
     private static async Task<AccessLevel> LevelAsync(SqlToAiOptions options, DatabaseTargetContext target)
     {
-        var result = await TestAccess.Provider(options).GetTargetAccessLevelAsync(target, TestContext.Current.CancellationToken);
+        var result = await TestAccess.Provider(options).GetTargetAccessAsync(target, TestContext.Current.CancellationToken);
         Assert.True(result.IsSuccess);
-        return result.Value;
+        return result.Value.Level;
     }
 
     [Fact]
@@ -92,10 +92,30 @@ public sealed class AccessLevelProviderTests
         var error = SqlToAiError.InfrastructureError("discovery failed");
         var provider = new AccessLevelProvider(new FailingCatalog(error));
 
-        var result = await provider.GetTargetAccessLevelAsync(Target, TestContext.Current.CancellationToken);
+        var result = await provider.GetTargetAccessAsync(Target, TestContext.Current.CancellationToken);
 
         Assert.True(result.IsFailure);
         Assert.Equal(error, result.Error);
+    }
+
+    [Theory]
+    [InlineData(AccessLevel.ReadOnly, AccessLevel.ReadOnlyAnonymized, AccessLevel.ReadOnly)]
+    [InlineData(AccessLevel.ReadOnlyAnonymized, AccessLevel.ReadOnlyAnonymized, AccessLevel.ReadOnlyAnonymized)]
+    [InlineData(AccessLevel.ReadWrite, AccessLevel.ReadWriteAnonymized, AccessLevel.ReadWriteAnonymized)]
+    [InlineData(AccessLevel.SchemaOnly, AccessLevel.SchemaOnly, AccessLevel.SchemaOnly)]
+    public async Task GetTargetAccessAsync_LoginLevelIsAlwaysAGrantedLevel(
+        AccessLevel overlappingLevel, AccessLevel expectedLevel, AccessLevel expectedLoginLevel)
+    {
+        var options = new SqlToAiOptions().WithNamedServers("primary");
+        const string qualified = "primary/SharedDB";
+        options.Databases.ReadWriteAnonymized = [qualified];
+        options.Databases.For(overlappingLevel).Add(qualified);
+
+        var result = await TestAccess.Provider(options).GetTargetAccessAsync(new DatabaseTargetContext("primary", "SharedDB"), TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(expectedLevel, result.Value.Level);
+        Assert.Equal(expectedLoginLevel, result.Value.LoginLevel);
     }
 
     private sealed class FailingCatalog(SqlToAiError error) : IDatabaseAccessCatalog
@@ -103,7 +123,7 @@ public sealed class AccessLevelProviderTests
         public Task<Result<TargetAccess>> GetAccessAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default) =>
             Task.FromResult<Result<TargetAccess>>(error);
 
-        public Task<Result<IReadOnlyList<string>>> ListDatabasesAsync(string serverAlias, CancellationToken cancellationToken = default) =>
-            Task.FromResult<Result<IReadOnlyList<string>>>(error);
+        public Task<Result<DatabaseListing>> ListDatabasesAsync(string serverAlias, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Result<DatabaseListing>>(error);
     }
 }

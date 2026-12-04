@@ -5,8 +5,9 @@ namespace SqlToAi.Security;
 
 internal static class TargetAccessPolicy
 {
+    // An exclusion pattern that cannot be evaluated in time counts as a match, so the database stays hidden.
     internal static bool IsExcluded(NamedServerOptions server, string databaseName) =>
-        server.EffectiveExcludedDatabases.Any(pattern => GlobMatcher.IsMatch(databaseName, pattern));
+        server.EffectiveExcludedDatabases.Any(pattern => GlobMatcher.IsMatch(databaseName, pattern, matchOnTimeout: true));
 
     internal static AccessLevel Combine(IReadOnlyCollection<AccessLevel> levels)
     {
@@ -31,5 +32,18 @@ internal static class TargetAccessPolicy
         }
 
         return Combine([.. granted, .. failed]) == level ? level : AccessLevel.None;
+    }
+
+    internal static TargetAccess Resolve(IReadOnlyCollection<AccessLevel> granted, IReadOnlyCollection<AccessLevel> failed)
+    {
+        AccessLevel level = Combine(granted, failed);
+        if (level == AccessLevel.None)
+        {
+            return TargetAccess.None;
+        }
+
+        // ReadOnly together with ReadWriteAnonymized has no login of its own: connect read-only and let the application mask.
+        AccessLevel loginLevel = granted.Contains(level) ? level : AccessLevel.ReadOnly;
+        return new TargetAccess(level, loginLevel);
     }
 }

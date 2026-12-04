@@ -6,6 +6,7 @@ using SqlToAi.Cli;
 using SqlToAi.Database;
 using SqlToAi.Domain;
 using SqlToAi.Mcp;
+using SqlToAi.Security;
 
 namespace SqlToAi.Tests.Mcp;
 
@@ -232,31 +233,34 @@ internal sealed class FakeScriptExecutionService : IScriptExecutionService
 
 internal sealed class FakeSchemaService : ISchemaService
 {
-    public Task<Result<IReadOnlyList<SchemaObject>>> GetExportObjectsAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default)
+    public Task<Result<VerifiedSchemaTarget>> VerifyTargetAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
 
-    public Task<Result<IReadOnlyList<SchemaObject>>> GetSelectedExportObjectsAsync(DatabaseTargetContext target, IReadOnlyList<string> objectNames, CancellationToken cancellationToken = default)
+    public Task<Result<IReadOnlyList<SchemaObject>>> GetExportObjectsAsync(VerifiedSchemaTarget target, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
 
-    public Task<Result<string>> GetExportTriggerDefinitionAsync(DatabaseTargetContext target, SchemaObject trigger, CancellationToken cancellationToken = default)
+    public Task<Result<IReadOnlyList<SchemaObject>>> GetSelectedExportObjectsAsync(VerifiedSchemaTarget target, IReadOnlyList<string> objectNames, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
 
-    public Task<Result<string>> GetExportSchemaAsync(DatabaseTargetContext target, SchemaRenderingContext context, CancellationToken cancellationToken = default)
+    public Task<Result<string>> GetExportTriggerDefinitionAsync(VerifiedSchemaTarget target, SchemaObject trigger, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
 
-    public Task<Result<string>> GetExportSchemaForeignKeysAsync(DatabaseTargetContext target, SchemaRenderingContext context, CancellationToken cancellationToken = default)
+    public Task<Result<string>> GetExportSchemaAsync(VerifiedSchemaTarget target, SchemaRenderingContext context, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
 
-    public Task<Result<string>> GetExportObjectReferencesAsync(DatabaseTargetContext target, SchemaRenderingContext context, CancellationToken cancellationToken = default)
+    public Task<Result<string>> GetExportSchemaForeignKeysAsync(VerifiedSchemaTarget target, SchemaRenderingContext context, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
 
-    public Task<Result<string>> GetExportSchemaIndexesAsync(DatabaseTargetContext target, SchemaRenderingContext context, CancellationToken cancellationToken = default)
+    public Task<Result<string>> GetExportObjectReferencesAsync(VerifiedSchemaTarget target, SchemaRenderingContext context, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
 
-    public Task<Result<string>> GetExportSchemaConstraintsAsync(DatabaseTargetContext target, SchemaRenderingContext context, CancellationToken cancellationToken = default)
+    public Task<Result<string>> GetExportSchemaIndexesAsync(VerifiedSchemaTarget target, SchemaRenderingContext context, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
 
-    public Task<Result<string>> GetExportRoutineParametersAsync(DatabaseTargetContext target, SchemaRenderingContext context, CancellationToken cancellationToken = default)
+    public Task<Result<string>> GetExportSchemaConstraintsAsync(VerifiedSchemaTarget target, SchemaRenderingContext context, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
+
+    public Task<Result<string>> GetExportRoutineParametersAsync(VerifiedSchemaTarget target, SchemaRenderingContext context, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
 
     public Task<Result<string>> GetExportSchemaIndexesAsync(string databaseName, SchemaRenderingContext context, CancellationToken cancellationToken = default)
@@ -302,18 +306,20 @@ internal sealed class FakeSchemaService : ISchemaService
         return Result<IReadOnlyList<string>>.Success([TestTargets.ServerAlias]);
     }
 
-    public Task<Result<IReadOnlyList<string>>> ListDatabasesAsync(string server, CancellationToken ct = default)
+    public string? ListingNote { get; init; }
+
+    public Task<Result<DatabaseListing>> ListDatabasesAsync(string server, CancellationToken ct = default)
     {
         ListDatabasesCalled = true;
         LastServer = server;
-        return Task.FromResult(Result<IReadOnlyList<string>>.Success([TestConstants.DatabaseName]));
+        return Task.FromResult(Result<DatabaseListing>.Success(new DatabaseListing([TestConstants.DatabaseName], ListingNote)));
     }
 
-    public Task<Result<IReadOnlyList<string>>> SearchDatabasesAsync(string server, string searchTerm, CancellationToken ct = default)
+    public Task<Result<DatabaseListing>> SearchDatabasesAsync(string server, string searchTerm, CancellationToken ct = default)
     {
         SearchDatabasesCalled = true;
         LastServer = server;
-        return Task.FromResult(Result<IReadOnlyList<string>>.Success([TestConstants.DatabaseName]));
+        return Task.FromResult(Result<DatabaseListing>.Success(new DatabaseListing([TestConstants.DatabaseName], ListingNote)));
     }
 
     public Task<Result<string>> SearchObjectsAsync(string db, string searchTerm, int? maxResults = null, string? objectType = null, CancellationToken ct = default)

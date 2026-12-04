@@ -1,6 +1,7 @@
 using System.Data.Common;
 using SqlToAi.Anonymization;
 using SqlToAi.Database;
+using SqlToAi.Security;
 using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Database;
@@ -107,7 +108,7 @@ internal sealed class DummyConnectionFactory : IDatabaseConnectionFactory
 /// <summary>Stub policy resolver for schema tests that don't exercise anonymization annotation.</summary>
 internal sealed class AlwaysAllowPolicyResolver : IAnonymizationPolicyResolver
 {
-    public Task<bool> WillAnonymizeAsync(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Domain.AccessLevel accessLevel, string tableName, string columnName, CancellationToken cancellationToken = default)
+    public Task<bool> WillAnonymizeAsync(SqlToAi.Domain.DatabaseTargetContext target, TargetAccess access, string tableName, string columnName, CancellationToken cancellationToken = default)
         => Task.FromResult(false);
 
     public bool IsTokenizationActive => false;
@@ -116,7 +117,7 @@ internal sealed class AlwaysAllowPolicyResolver : IAnonymizationPolicyResolver
 /// <summary>Reports a single named column as anonymized, so tests can verify the schema markdown annotation.</summary>
 internal sealed class SelectiveAnonymizePolicyResolver(string anonymizedColumnName) : IAnonymizationPolicyResolver
 {
-    public Task<bool> WillAnonymizeAsync(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Domain.AccessLevel accessLevel, string tableName, string columnName, CancellationToken cancellationToken = default)
+    public Task<bool> WillAnonymizeAsync(SqlToAi.Domain.DatabaseTargetContext target, TargetAccess access, string tableName, string columnName, CancellationToken cancellationToken = default)
         => Task.FromResult(string.Equals(columnName, anonymizedColumnName, StringComparison.OrdinalIgnoreCase));
 
     public bool IsTokenizationActive => false;
@@ -125,7 +126,7 @@ internal sealed class SelectiveAnonymizePolicyResolver(string anonymizedColumnNa
 /// <summary>Reports a single named column as anonymized, with tokenization globally active, so tests can verify the "Yes (searchable)" annotation.</summary>
 internal sealed class SearchableAnonymizePolicyResolver(string searchableColumnName) : IAnonymizationPolicyResolver
 {
-    public Task<bool> WillAnonymizeAsync(SqlToAi.Domain.DatabaseTargetContext target, SqlToAi.Domain.AccessLevel accessLevel, string tableName, string columnName, CancellationToken cancellationToken = default)
+    public Task<bool> WillAnonymizeAsync(SqlToAi.Domain.DatabaseTargetContext target, TargetAccess access, string tableName, string columnName, CancellationToken cancellationToken = default)
         => Task.FromResult(string.Equals(columnName, searchableColumnName, StringComparison.OrdinalIgnoreCase));
 
     public bool IsTokenizationActive => true;

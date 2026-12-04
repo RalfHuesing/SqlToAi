@@ -157,6 +157,12 @@ public static class ConfigurationResolver
                 $"SqlToAi.Discovery.CacheTtlSeconds must not be negative.{pathSuffix}");
         }
 
+        if (options.Discovery.CommandTimeoutSeconds <= 0)
+        {
+            throw new ConfigurationStartupException(
+                $"SqlToAi.Discovery.CommandTimeoutSeconds must be greater than zero.{pathSuffix}");
+        }
+
         ValidateSinkRetention(options.Logging.AppLog, "SqlToAi.Logging.AppLog.RetainedFileCount", pathSuffix);
         ValidateSinkRetention(options.Logging.ErrorLog, "SqlToAi.Logging.ErrorLog.RetainedFileCount", pathSuffix);
         if (options.SchemaBatch.MaxInputCount <= 0 || options.SchemaBatch.MaxResponseBytes <= 0)

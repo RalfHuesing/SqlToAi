@@ -74,7 +74,7 @@ internal static class SecondaryConnectionBuilder
 
     public static DbConnection CreateForOwner(
         DatabaseTargetContext target,
-        AccessLevel accessLevel,
+        AccessLevel loginLevel,
         NamedServerOptions ownerServer,
         IProviderConnectionOptions provider,
         string applicationName,
@@ -86,8 +86,8 @@ internal static class SecondaryConnectionBuilder
         if (!source.IsDedicated)
         {
             return string.Equals(source.SourceDatabase, target.DatabaseName, StringComparison.Ordinal)
-                ? fallbackConnectionFactory.CreateTargetConnection(target, accessLevel)
-                : fallbackConnectionFactory.CreateTargetConnection(new DatabaseTargetContext(target.ServerAlias, source.SourceDatabase), accessLevel);
+                ? fallbackConnectionFactory.CreateTargetConnection(target, loginLevel)
+                : fallbackConnectionFactory.CreateTargetConnection(new DatabaseTargetContext(target.ServerAlias, source.SourceDatabase), loginLevel);
         }
 
         // Offline-test seam: substitutes only the physical dedicated connection; the dedicated vs.

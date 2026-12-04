@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using SqlToAi.Cli;
 using SqlToAi.Database;
 using SqlToAi.Domain;
+using SqlToAi.Security;
 using System.Reflection;
 using SqlToAi.Configuration;
 
@@ -68,9 +69,12 @@ public static class StartupHarness
 
     public class EmptySchemaProxy : DispatchProxy
     {
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
-            targetMethod?.Name == "GetExportObjectsAsync" && args?[0] is DatabaseTargetContext
-                ? Task.FromResult(Result<IReadOnlyList<SchemaObject>>.Success([]))
-                : throw new InvalidOperationException("Unexpected schema call.");
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => (targetMethod?.Name, args?[0]) switch
+        {
+            ("VerifyTargetAsync", DatabaseTargetContext target) =>
+                Task.FromResult(Result<VerifiedSchemaTarget>.Success(new VerifiedSchemaTarget(target, new TargetAccess(AccessLevel.ReadOnly, AccessLevel.ReadOnly)))),
+            ("GetExportObjectsAsync", VerifiedSchemaTarget) => Task.FromResult(Result<IReadOnlyList<SchemaObject>>.Success([])),
+            _ => throw new InvalidOperationException("Unexpected schema call.")
+        };
     }
 }

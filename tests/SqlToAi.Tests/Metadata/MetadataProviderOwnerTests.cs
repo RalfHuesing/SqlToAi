@@ -71,7 +71,7 @@ public sealed class MetadataProviderOwnerTests
         var options = BuildOptions(metadataEnabled: false);
         var (provider, factory) = BuildProvider(options);
 
-        string? description = await provider.GetTableDescriptionAsync(ResolveTarget(options, "test/AppDb"), Identity, TestContext.Current.CancellationToken);
+        string? description = await provider.GetTableDescriptionAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnly, Identity, TestContext.Current.CancellationToken);
 
         Assert.Null(description);
         Assert.Equal(0, factory.TargetConnectionCount);
@@ -88,7 +88,7 @@ public sealed class MetadataProviderOwnerTests
         options.Servers.Remove("other"); // the provider must not find the owner anymore
         var (provider, factory) = BuildProvider(options);
 
-        string? description = await provider.GetTableDescriptionAsync(target, Identity, TestContext.Current.CancellationToken);
+        string? description = await provider.GetTableDescriptionAsync(target, AccessLevel.ReadOnly, Identity, TestContext.Current.CancellationToken);
 
         Assert.Null(description);
         Assert.Equal(0, factory.TargetConnectionCount);
@@ -100,7 +100,7 @@ public sealed class MetadataProviderOwnerTests
         var options = BuildOptions();
         var (provider, factory) = BuildProvider(options);
 
-        string? description = await provider.GetTableDescriptionAsync(ResolveTarget(options, "test/AppDb"), Identity, TestContext.Current.CancellationToken);
+        string? description = await provider.GetTableDescriptionAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnly, Identity, TestContext.Current.CancellationToken);
 
         Assert.Equal("owner table description", description);
         Assert.Equal(["AppDb"], factory.TargetDatabases);
@@ -116,8 +116,8 @@ public sealed class MetadataProviderOwnerTests
         var (provider, factory) = BuildProvider(options);
         DatabaseTargetContext target = ResolveTarget(options, "test/AppDb");
 
-        await provider.GetTableDescriptionAsync(target, Identity, TestContext.Current.CancellationToken, level);
-        await provider.GetColumnDescriptionsAsync(target, Identity, TestContext.Current.CancellationToken, level);
+        await provider.GetTableDescriptionAsync(target, level, Identity, TestContext.Current.CancellationToken);
+        await provider.GetColumnDescriptionsAsync(target, level, Identity, TestContext.Current.CancellationToken);
 
         Assert.Equal([level, level], factory.RequestedLevels);
     }
@@ -129,7 +129,7 @@ public sealed class MetadataProviderOwnerTests
         var (provider, factory) = BuildProvider(options);
 
         IReadOnlyDictionary<string, string> descriptions = await provider.GetColumnDescriptionsAsync(
-            ResolveTarget(options, "test/AppDb"), Identity, TestContext.Current.CancellationToken);
+            ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnly, Identity, TestContext.Current.CancellationToken);
 
         Assert.Equal("owner column description", descriptions["Email"]);
         Assert.Equal(["AppDb"], factory.TargetDatabases);
@@ -142,7 +142,7 @@ public sealed class MetadataProviderOwnerTests
         var (provider, factory) = BuildProvider(options);
         factory.OpenFailure = new InvalidOperationException("connection failed");
 
-        string? description = await provider.GetTableDescriptionAsync(ResolveTarget(options, "test/AppDb"), Identity, TestContext.Current.CancellationToken);
+        string? description = await provider.GetTableDescriptionAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnly, Identity, TestContext.Current.CancellationToken);
 
         Assert.Null(description);
     }
@@ -168,11 +168,11 @@ public sealed class MetadataProviderOwnerTests
             var target = ResolveTarget(options, $"{alias}/AppDb");
             if (lookup == "table")
             {
-                Assert.Null(await provider.GetTableDescriptionAsync(target, Identity, TestContext.Current.CancellationToken));
+                Assert.Null(await provider.GetTableDescriptionAsync(target, AccessLevel.ReadOnly, Identity, TestContext.Current.CancellationToken));
             }
             else
             {
-                Assert.Empty(await provider.GetColumnDescriptionsAsync(target, Identity, TestContext.Current.CancellationToken));
+                Assert.Empty(await provider.GetColumnDescriptionsAsync(target, AccessLevel.ReadOnly, Identity, TestContext.Current.CancellationToken));
             }
         }
 
@@ -195,7 +195,7 @@ public sealed class MetadataProviderOwnerTests
         factory.OpenFailure = new InvalidOperationException("connection failed");
 
         IReadOnlyDictionary<string, string> descriptions = await provider.GetColumnDescriptionsAsync(
-            ResolveTarget(options, "test/AppDb"), Identity, TestContext.Current.CancellationToken);
+            ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnly, Identity, TestContext.Current.CancellationToken);
 
         Assert.Empty(descriptions);
     }
@@ -210,6 +210,6 @@ public sealed class MetadataProviderOwnerTests
         await cancellation.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => provider.GetTableDescriptionAsync(
-            ResolveTarget(options, "test/AppDb"), Identity, cancellation.Token));
+            ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnly, Identity, cancellation.Token));
     }
 }

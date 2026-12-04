@@ -89,7 +89,7 @@ public sealed class TlsConnectionIntegrationTests(ITestOutputHelper output)
 
         if (path == "Metadata")
         {
-            string? observation = await metadata.GetTableDescriptionAsync(target, "tls_probe", TestContext.Current.CancellationToken);
+            string? observation = await metadata.GetTableDescriptionAsync(target, AccessLevel.ReadOnly, "tls_probe", TestContext.Current.CancellationToken);
             if (rejected)
                 Assert.Null(observation);
             else
@@ -104,7 +104,7 @@ public sealed class TlsConnectionIntegrationTests(ITestOutputHelper output)
         }
         if (path == "Rules")
         {
-            Assert.False(await rules.IsExcludedAsync(target, "dbo", "tls_probe", "value", TestContext.Current.CancellationToken));
+            Assert.False(await rules.IsExcludedAsync(target, AccessLevel.ReadOnlyAnonymized, "dbo", "tls_probe", "value", TestContext.Current.CancellationToken));
             VerifyLogs(rulesLog, rejected, "AnonymizationRules");
             output.WriteLine($"{endpoint}/Rules: real lookup returned default masking; its separate lookup session was not observed.");
         }
@@ -157,7 +157,7 @@ public sealed class TlsConnectionIntegrationTests(ITestOutputHelper output)
         var metadata = new MetadataProvider(factory, Options.Create(options), metadataLog);
         var rules = new AnonymizationRuleProvider(factory, Options.Create(options), rulesLog);
         var target = new DatabaseTargetContext("test", database);
-        string? observation = await metadata.GetTableDescriptionAsync(target, "tls_probe", TestContext.Current.CancellationToken);
+        string? observation = await metadata.GetTableDescriptionAsync(target, AccessLevel.ReadOnly, "tls_probe", TestContext.Current.CancellationToken);
         if (primaryTrust)
         {
             Assert.NotNull(observation);
@@ -166,7 +166,7 @@ public sealed class TlsConnectionIntegrationTests(ITestOutputHelper output)
         }
         else
             Assert.Null(observation);
-        Assert.False(await rules.IsExcludedAsync(target, "dbo", "tls_probe", "value", TestContext.Current.CancellationToken));
+        Assert.False(await rules.IsExcludedAsync(target, AccessLevel.ReadOnlyAnonymized, "dbo", "tls_probe", "value", TestContext.Current.CancellationToken));
         VerifyLogs(metadataLog, !primaryTrust, "MetadataProvider");
         VerifyLogs(rulesLog, !primaryTrust, "AnonymizationRules");
         Assert.Equal(2, factory.Count);

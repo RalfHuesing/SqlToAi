@@ -57,10 +57,10 @@ public sealed class ExplainQueryServiceTests
         public int CallCount { get; private set; }
         public AccessLevel LevelToReturn { get; set; } = AccessLevel.ReadOnly;
 
-        public Task<Result<AccessLevel>> GetTargetAccessLevelAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default)
+        public Task<Result<TargetAccess>> GetTargetAccessAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default)
         {
             CallCount++;
-            return Task.FromResult(Result<AccessLevel>.Success(LevelToReturn));
+            return Task.FromResult(Result<TargetAccess>.Success(LevelToReturn == AccessLevel.None ? TargetAccess.None : new TargetAccess(LevelToReturn, LevelToReturn)));
         }
     }
 

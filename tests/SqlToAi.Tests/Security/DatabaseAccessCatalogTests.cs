@@ -25,8 +25,10 @@ public sealed class DatabaseAccessCatalogTests
 
         public TaskCompletionSource? Gate { get; set; }
 
-        public void Returns(string alias, AccessLevel level, bool sysAdmin = false, params string[] names) =>
-            _scripts[(alias, level)] = () => new LevelDatabases(names, sysAdmin);
+        public TaskCompletionSource? Entered { get; set; }
+
+        public void Returns(string alias, AccessLevel level, bool serverAdmin = false, params string[] names) =>
+            _scripts[(alias, level)] = () => new LevelDatabases(names, serverAdmin);
 
         public void Throws(string alias, AccessLevel level, Exception exception) =>
             _scripts[(alias, level)] = () => throw exception;
@@ -39,14 +41,28 @@ public sealed class DatabaseAccessCatalogTests
                 Calls.Add((serverAlias, level));
             }
 
+            // The answer is read before the gate opens, like a query that has already seen the database.
+            Func<LevelDatabases> script = _scripts.TryGetValue((serverAlias, level), out var found)
+                ? found
+                : throw new InvalidOperationException($"No script for {serverAlias}/{level}.");
+            LevelDatabases? result = null;
+            Exception? failure = null;
+            try
+            {
+                result = script();
+            }
+            catch (Exception exception)
+            {
+                failure = exception;
+            }
+
+            Entered?.TrySetResult();
             if (Gate is { } gate)
             {
                 await gate.Task.WaitAsync(cancellationToken);
             }
 
-            return _scripts.TryGetValue((serverAlias, level), out var script)
-                ? script()
-                : throw new InvalidOperationException($"No script for {serverAlias}/{level}.");
+            return failure is null ? result! : throw failure;
         }
     }
 
@@ -136,7 +152,7 @@ public sealed class DatabaseAccessCatalogTests
         var catalog = CreateCatalog(options, source);
 
         Assert.Equal(AccessLevel.None, (await catalog.GetAccessAsync(Target(database), Token)).Value.Level);
-        Assert.Equal(["Demo"], (await catalog.ListDatabasesAsync("alpha", Token)).Value);
+        Assert.Equal(["Demo"], (await catalog.ListDatabasesAsync("alpha", Token)).Value.Names);
     }
 
     [Fact]
@@ -151,9 +167,11 @@ public sealed class DatabaseAccessCatalogTests
 
         Assert.True(access.IsSuccess);
         Assert.Equal(AccessLevel.None, access.Value.Level);
-        Assert.Null(access.Value.LoginSettingsPath);
         Assert.True(listed.IsSuccess);
-        Assert.Empty(listed.Value);
+        Assert.Empty(listed.Value.Names);
+        // The empty list is explained, so the agent does not take it for a server without databases.
+        Assert.Contains("No level login is configured", listed.Value.Note);
+        Assert.Contains("SqlToAi:Servers:alpha:Logins", listed.Value.Note);
         Assert.Equal(0, source.Loads);
     }
 
@@ -186,21 +204,23 @@ public sealed class DatabaseAccessCatalogTests
     }
 
     [Fact]
-    public async Task GetAccessAsync_ShouldReportTheSettingsPathOfTheEffectiveLogin()
+    public async Task GetAccessAsync_ShouldNameTheSettingsPathOfTheEffectiveLogin_InTheDenial()
     {
         var options = CreateOptions(AccessLevel.ReadOnly);
         options.Servers["beta"].Logins.ReadOnly.UserId = "beta-reader";
         options.Servers["beta"].Logins.ReadOnly.Password = "beta-secret";
         var source = new ScriptedSource();
-        source.Returns("alpha", AccessLevel.ReadOnly, false, "Demo");
-        source.Returns("beta", AccessLevel.ReadOnly, false, "Demo");
+        source.Returns("alpha", AccessLevel.ReadOnly, true, "Demo");
+        source.Returns("beta", AccessLevel.ReadOnly, true, "Demo");
         var catalog = CreateCatalog(options, source);
 
         var alpha = await catalog.GetAccessAsync(Target("Demo", "alpha"), Token);
         var beta = await catalog.GetAccessAsync(Target("Demo", "beta"), Token);
 
-        Assert.Equal("SqlToAi:Logins:ReadOnly", alpha.Value.LoginSettingsPath);
-        Assert.Equal("SqlToAi:Servers:beta:Logins:ReadOnly", beta.Value.LoginSettingsPath);
+        Assert.Contains("SqlToAi:Logins:ReadOnly", alpha.Error.Message);
+        Assert.Contains("SqlToAi:Servers:beta:Logins:ReadOnly", beta.Error.Message);
+        Assert.DoesNotContain("beta-reader", beta.Error.Message);
+        Assert.DoesNotContain("beta-secret", beta.Error.Message);
     }
 
     [Fact]
@@ -363,7 +383,10 @@ public sealed class DatabaseAccessCatalogTests
 
         // The failed ReadWrite login is less restrictive than ReadOnly, so it cannot change the outcome.
         Assert.Equal(AccessLevel.ReadOnly, access.Value.Level);
-        Assert.Equal(["Demo"], listed.Value);
+        Assert.Equal(["Demo"], listed.Value.Names);
+        // ReadWrite is less restrictive than ReadOnly, but the agent still learns that a login is not working.
+        Assert.Contains("ReadWrite", listed.Value.Note);
+        Assert.Contains("SqlToAi:Logins:ReadWrite", listed.Value.Note);
     }
 
     [Fact]
@@ -378,10 +401,137 @@ public sealed class DatabaseAccessCatalogTests
         var access = await catalog.GetAccessAsync(Target("Demo"), Token);
         var listed = await catalog.ListDatabasesAsync("alpha", Token);
 
-        // The anonymized login might also reach the database and would then restrict it: fail closed.
+        // The anonymized login might also reach the database and would then restrict it: fail closed, and say why.
+        Assert.True(access.IsFailure);
+        Assert.Equal(SqlToAiError.InfrastructureErrorCode, access.Error.Code);
+        Assert.Contains("ReadOnlyAnonymized", access.Error.Message);
+        Assert.Contains("alpha/Demo", access.Error.Message);
+        Assert.DoesNotContain("boom", access.Error.Message);
+        Assert.Empty(listed.Value.Names);
+        Assert.Contains("ReadOnlyAnonymized", listed.Value.Note);
+    }
+
+    [Fact]
+    public async Task Failure_ShouldNotDenyADatabaseWithAnError_WhenTheServerExcludesIt()
+    {
+        var options = CreateOptions(AccessLevel.ReadWrite);
+        options.Servers["alpha"].ExcludedDatabases = ["Private*"];
+        var source = new ScriptedSource();
+        source.Throws("alpha", AccessLevel.ReadWrite, new InvalidOperationException("boom"));
+        var catalog = CreateCatalog(options, source);
+
+        var access = await catalog.GetAccessAsync(Target("PrivateDb"), Token);
+
+        // An excluded database is denied for its own reason; the broken login is not reported for it.
         Assert.True(access.IsSuccess);
-        Assert.Equal(AccessLevel.None, access.Value.Level);
-        Assert.Empty(listed.Value);
+        Assert.Equal(TargetAccess.None, access.Value);
+        Assert.Equal(0, source.Loads);
+    }
+
+    [Fact]
+    public async Task Failure_ShouldReturnAnErrorForADatabaseNobodyGrants_WhenAllLoginsFailed()
+    {
+        var options = CreateOptions(AccessLevel.ReadWrite);
+        var source = new ScriptedSource();
+        source.Throws("alpha", AccessLevel.ReadWrite, new InvalidOperationException("boom"));
+        var catalog = CreateCatalog(options, source);
+
+        var access = await catalog.GetAccessAsync(Target("Demo"), Token);
+
+        Assert.True(access.IsFailure);
+        Assert.Contains("ReadWrite", access.Error.Message);
+        Assert.Contains("alpha", access.Error.Message);
+    }
+
+    [Fact]
+    public async Task Failure_ShouldDenyWithoutAnError_WhenTheLoginsWork_AndNobodyGrantsTheDatabase()
+    {
+        var options = CreateOptions(AccessLevel.ReadWrite);
+        var source = new ScriptedSource();
+        source.Returns("alpha", AccessLevel.ReadWrite, false, "Other");
+        var catalog = CreateCatalog(options, source);
+
+        var access = await catalog.GetAccessAsync(Target("Demo"), Token);
+
+        Assert.True(access.IsSuccess);
+        Assert.Equal(TargetAccess.None, access.Value);
+    }
+
+    [Fact]
+    public async Task ReadOnlyAndReadWriteAnonymized_ShouldBeAnonymizedReadOnly_ThroughTheReadOnlyLogin()
+    {
+        var options = CreateOptions(AccessLevel.ReadOnly, AccessLevel.ReadWriteAnonymized);
+        var source = new ScriptedSource();
+        source.Returns("alpha", AccessLevel.ReadOnly, false, "Shared");
+        source.Returns("alpha", AccessLevel.ReadWriteAnonymized, false, "Shared");
+        var catalog = CreateCatalog(options, source);
+
+        var access = await catalog.GetAccessAsync(Target("Shared"), Token);
+
+        Assert.True(access.IsSuccess);
+        Assert.Equal(AccessLevel.ReadOnlyAnonymized, access.Value.Level);
+        Assert.Equal(AccessLevel.ReadOnly, access.Value.LoginLevel);
+    }
+
+    [Theory]
+    [InlineData(AccessLevel.ReadWrite)]
+    [InlineData(AccessLevel.ReadOnly)]
+    [InlineData(AccessLevel.ReadWriteAnonymized)]
+    [InlineData(AccessLevel.ReadOnlyAnonymized)]
+    [InlineData(AccessLevel.SchemaOnly)]
+    public async Task LoginLevel_ShouldEqualTheLevel_WhenOneLoginReachesTheDatabase(AccessLevel level)
+    {
+        var options = CreateOptions(level);
+        var source = new ScriptedSource();
+        source.Returns("alpha", level, false, "Demo");
+        var catalog = CreateCatalog(options, source);
+
+        var access = await catalog.GetAccessAsync(Target("Demo"), Token);
+
+        Assert.Equal(level, access.Value.Level);
+        Assert.Equal(level, access.Value.LoginLevel);
+    }
+
+    [Fact]
+    public async Task ReadOnlyAndReadWriteAnonymized_ShouldBeDenied_WhenSchemaOnlyCouldNotBeChecked()
+    {
+        var options = CreateOptions(AccessLevel.ReadOnly, AccessLevel.ReadWriteAnonymized, AccessLevel.SchemaOnly);
+        var source = new ScriptedSource();
+        source.Returns("alpha", AccessLevel.ReadOnly, false, "Shared");
+        source.Returns("alpha", AccessLevel.ReadWriteAnonymized, false, "Shared");
+        source.Throws("alpha", AccessLevel.SchemaOnly, new InvalidOperationException("boom"));
+        var catalog = CreateCatalog(options, source);
+
+        var access = await catalog.GetAccessAsync(Target("Shared"), Token);
+
+        Assert.True(access.IsFailure);
+        Assert.Contains("SchemaOnly", access.Error.Message);
+    }
+
+    [Fact]
+    public async Task Refresh_ShouldNotKeepTheResultOfALoadThatStartedBeforeTheInvalidation()
+    {
+        var options = CreateOptions(AccessLevel.ReadWrite);
+        var source = new ScriptedSource
+        {
+            Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+            Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+        };
+        source.Returns("alpha", AccessLevel.ReadWrite, false);
+        var catalog = CreateCatalog(options, source);
+
+        var inFlight = catalog.GetAccessAsync(Target("Demo"), Token);
+        await source.Entered.Task;
+        source.Returns("alpha", AccessLevel.ReadWrite, false, "Demo");
+        catalog.Invalidate("alpha");
+        source.Gate.SetResult();
+        await inFlight;
+
+        // The load that was running during the refresh read the old grants, so the next lookup has to load again.
+        var fresh = await catalog.GetAccessAsync(Target("Demo"), Token);
+
+        Assert.Equal(AccessLevel.ReadWrite, fresh.Value.Level);
+        Assert.Equal(2, source.Loads);
     }
 
     [Fact]
@@ -443,32 +593,149 @@ public sealed class DatabaseAccessCatalogTests
     }
 
     [Fact]
-    public async Task SysAdminLogin_ShouldLogAWarningWithoutCredentials()
+    public async Task ServerAdminLogin_ShouldFailTheLevelClosed_AndLogOnceWithoutCredentials()
     {
         var options = CreateOptions();
         options.Servers["alpha"].Logins.ReadOnly.UserId = "admin-login-name";
         options.Servers["alpha"].Logins.ReadOnly.Password = "admin-secret";
         var source = new ScriptedSource();
-        source.Returns("alpha", AccessLevel.ReadOnly, sysAdmin: true, "Demo");
+        source.Returns("alpha", AccessLevel.ReadOnly, serverAdmin: true, "Demo");
         var logger = new RecordingLogger();
         var catalog = CreateCatalog(options, source, logger);
+        options.Discovery.CacheTtlSeconds = 0;
 
-        await catalog.GetAccessAsync(Target("Demo"), Token);
+        var first = await catalog.GetAccessAsync(Target("Demo"), Token);
+        var second = await catalog.GetAccessAsync(Target("Demo"), Token);
+        var listed = await catalog.ListDatabasesAsync("alpha", Token);
 
+        Assert.True(first.IsFailure);
+        Assert.Equal(SqlToAiError.SafetyCheckFailedCode, first.Error.Code);
+        Assert.Contains("SqlToAi:Servers:alpha:Logins:ReadOnly", first.Error.Message);
+        Assert.Contains("AllowServerAdmin", first.Error.Message);
+        Assert.DoesNotContain("admin-login-name", first.Error.Message);
+        Assert.DoesNotContain("admin-secret", first.Error.Message);
+        Assert.True(second.IsFailure);
+        Assert.True(listed.IsFailure);
+        Assert.Equal(3, source.Loads);
+
+        // The rejection is logged once per server and level, not on every discovery.
         var entry = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Warning, entry.Level);
-        Assert.Contains("sysadmin", entry.Message);
         Assert.Contains("SqlToAi:Servers:alpha:Logins:ReadOnly", entry.Message);
         Assert.DoesNotContain("admin-login-name", entry.Message);
         Assert.DoesNotContain("admin-secret", entry.Message);
     }
 
     [Fact]
-    public async Task SysAdminWarning_ShouldNotBeLogged_ForOrdinaryLogins()
+    public async Task ServerAdminLogin_ShouldGrantNothing_WhileAnotherLevelStillWorks()
+    {
+        var options = CreateOptions(AccessLevel.ReadWrite, AccessLevel.ReadOnly);
+        var source = new ScriptedSource();
+        source.Returns("alpha", AccessLevel.ReadWrite, serverAdmin: true, "Demo", "Other");
+        source.Returns("alpha", AccessLevel.ReadOnly, serverAdmin: false, "Demo");
+        var catalog = CreateCatalog(options, source);
+
+        var listed = await catalog.ListDatabasesAsync("alpha", Token);
+        var demo = await catalog.GetAccessAsync(Target("Demo"), Token);
+        var other = await catalog.GetAccessAsync(Target("Other"), Token);
+
+        // ReadWrite is the less restrictive level, so it cannot change Demo; the rejected login must not grant Other.
+        Assert.Equal(AccessLevel.ReadOnly, demo.Value.Level);
+        Assert.Equal(["Demo"], listed.Value.Names);
+        Assert.Contains("ReadWrite", listed.Value.Note);
+        Assert.True(other.IsFailure);
+        Assert.Contains("SqlToAi:Logins:ReadWrite", other.Error.Message);
+    }
+
+    [Fact]
+    public async Task ServerAdminLogin_ShouldBeAccepted_WhenTheEffectiveEntryAllowsIt_AndWarnOnce()
+    {
+        var options = CreateOptions(AccessLevel.ReadOnly);
+        options.Logins.ReadOnly.AllowServerAdmin = true;
+        options.Discovery.CacheTtlSeconds = 0;
+        var source = new ScriptedSource();
+        source.Returns("alpha", AccessLevel.ReadOnly, serverAdmin: true, "Demo");
+        var logger = new RecordingLogger();
+        var catalog = CreateCatalog(options, source, logger);
+
+        var first = await catalog.GetAccessAsync(Target("Demo"), Token);
+        var second = await catalog.GetAccessAsync(Target("Demo"), Token);
+
+        Assert.Equal(AccessLevel.ReadOnly, first.Value.Level);
+        Assert.Equal(AccessLevel.ReadOnly, second.Value.Level);
+        Assert.Equal(2, source.Loads);
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains("SqlToAi:Logins:ReadOnly", entry.Message);
+        Assert.Contains("AllowServerAdmin", entry.Message);
+    }
+
+    [Fact]
+    public async Task ServerAdminLogin_ShouldBeWarnedAboutOncePerServerAndLevel()
+    {
+        var options = CreateOptions(AccessLevel.ReadOnly, AccessLevel.ReadWrite);
+        options.Logins.ReadOnly.AllowServerAdmin = true;
+        options.Logins.ReadWrite.AllowServerAdmin = true;
+        options.Discovery.CacheTtlSeconds = 0;
+        var source = new ScriptedSource();
+        foreach (string alias in new[] { "alpha", "beta" })
+        {
+            source.Returns(alias, AccessLevel.ReadOnly, serverAdmin: true, "Demo");
+            source.Returns(alias, AccessLevel.ReadWrite, serverAdmin: true, "Demo");
+        }
+
+        var logger = new RecordingLogger();
+        var catalog = CreateCatalog(options, source, logger);
+
+        await catalog.GetAccessAsync(Target("Demo", "alpha"), Token);
+        await catalog.GetAccessAsync(Target("Demo", "alpha"), Token);
+        await catalog.GetAccessAsync(Target("Demo", "beta"), Token);
+
+        Assert.Equal(4, logger.Entries.Count);
+    }
+
+    [Fact]
+    public async Task AllowServerAdmin_ShouldBelongToTheEffectiveEntry_NotToTheGlobalOne()
+    {
+        var options = CreateOptions(AccessLevel.ReadOnly);
+        options.Logins.ReadOnly.AllowServerAdmin = true;
+        options.Servers["beta"].Logins.ReadOnly.UserId = "own";
+        options.Servers["beta"].Logins.ReadOnly.Password = "own-secret";
+        var source = new ScriptedSource();
+        source.Returns("alpha", AccessLevel.ReadOnly, serverAdmin: true, "Demo");
+        source.Returns("beta", AccessLevel.ReadOnly, serverAdmin: true, "Demo");
+        var catalog = CreateCatalog(options, source);
+
+        var inherited = await catalog.GetAccessAsync(Target("Demo", "alpha"), Token);
+        var own = await catalog.GetAccessAsync(Target("Demo", "beta"), Token);
+
+        Assert.True(inherited.IsSuccess);
+        Assert.Equal(AccessLevel.ReadOnly, inherited.Value.Level);
+        Assert.True(own.IsFailure);
+        Assert.Contains("SqlToAi:Servers:beta:Logins:ReadOnly", own.Error.Message);
+    }
+
+    [Fact]
+    public async Task ServerAdminLogin_ShouldNotBeReported_ForAnExcludedDatabase()
+    {
+        var options = CreateOptions(AccessLevel.ReadOnly);
+        options.Servers["alpha"].ExcludedDatabases = ["Private*"];
+        var source = new ScriptedSource();
+        source.Returns("alpha", AccessLevel.ReadOnly, serverAdmin: true, "PrivateDb");
+        var catalog = CreateCatalog(options, source);
+
+        var access = await catalog.GetAccessAsync(Target("PrivateDb"), Token);
+
+        Assert.True(access.IsSuccess);
+        Assert.Equal(TargetAccess.None, access.Value);
+    }
+
+    [Fact]
+    public async Task ServerAdminWarning_ShouldNotBeLogged_ForOrdinaryLogins()
     {
         var options = CreateOptions(AccessLevel.ReadOnly);
         var source = new ScriptedSource();
-        source.Returns("alpha", AccessLevel.ReadOnly, sysAdmin: false, "Demo");
+        source.Returns("alpha", AccessLevel.ReadOnly, serverAdmin: false, "Demo");
         var logger = new RecordingLogger();
         var catalog = CreateCatalog(options, source, logger);
 
@@ -526,7 +793,8 @@ public sealed class DatabaseAccessCatalogTests
         var listed = await catalog.ListDatabasesAsync("ALPHA", Token);
 
         Assert.True(listed.IsSuccess);
-        Assert.Equal(["Alpha", "beta", "zeta"], listed.Value);
+        Assert.Equal(["Alpha", "beta", "zeta"], listed.Value.Names);
+        Assert.Null(listed.Value.Note);
     }
 
     [Theory]

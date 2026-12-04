@@ -7,36 +7,27 @@ internal static class GlobMatcher
 {
     private static readonly TimeSpan RegexTimeout = SecurityConstants.DefaultRegexTimeout;
 
-    /// <summary>
-    /// Returns <c>true</c> when <paramref name="text"/> matches the glob
-    /// <paramref name="pattern"/>. Empty pattern always returns <c>false</c>;
-    /// <see cref="RegexMatchTimeoutException"/> is caught and converted to
-    /// <c>false</c> (fail-closed).
-    /// </summary>
-    /// <param name="text">The text to test. May be null or empty.</param>
-    /// <param name="pattern">The glob pattern. <c>*</c> matches any sequence
-    /// of characters, <c>?</c> matches exactly one character. All other
-    /// characters are matched literally (regex metacharacters are escaped).</param>
-    /// <returns><c>true</c> if the text matches the pattern; otherwise <c>false</c>.</returns>
-    public static bool IsMatch(string text, string pattern)
+    // The caller chooses the outcome of a regex timeout: an exclusion list must match (fail closed), a filter must not.
+    // `*` matches any sequence of characters, `?` exactly one; everything else is literal. An empty pattern never matches.
+    public static bool IsMatch(string text, string pattern, bool matchOnTimeout)
     {
         if (string.IsNullOrEmpty(pattern))
         {
             return false;
         }
 
-        // Convert wildcard glob pattern (* and ?) to Regex equivalent
         string regexPattern = "^" + Regex.Escape(pattern)
             .Replace("\\*", ".*")
             .Replace("\\?", ".") + "$";
 
         try
         {
-            return Regex.IsMatch(text, regexPattern, RegexOptions.IgnoreCase, RegexTimeout);
+            // Singleline: database names may contain line breaks, which `.` must not skip.
+            return Regex.IsMatch(text, regexPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline, RegexTimeout);
         }
         catch (RegexMatchTimeoutException)
         {
-            return false;
+            return matchOnTimeout;
         }
     }
 }

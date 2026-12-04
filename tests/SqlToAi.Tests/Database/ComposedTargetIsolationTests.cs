@@ -33,7 +33,7 @@ public sealed class ComposedTargetIsolationTests
             _exemptions.Add($"{serverAlias}/{databaseName}:{columnName}");
         }
 
-        public Task<bool> IsExcludedAsync(DatabaseTargetContext target, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default, AccessLevel accessLevel = AccessLevel.None)
+        public Task<bool> IsExcludedAsync(DatabaseTargetContext target, AccessLevel loginLevel, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default)
         {
             bool isExempt = _exemptions.Contains($"{target.ServerAlias}/{target.DatabaseName}:{columnName}");
             return Task.FromResult(isExempt);

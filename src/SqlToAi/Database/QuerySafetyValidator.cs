@@ -3,22 +3,16 @@ using SqlToAi.Security;
 
 namespace SqlToAi.Database;
 
-/// <summary>
-/// Outcome of the guardrail pipeline: the resolved <see cref="AccessLevel"/> for the target
-/// database plus the boolean indicating whether the current request is allowed to perform mutating
-/// operations. The two pieces of information travel together because every caller that needs the
-/// "is this query read-only safe?" decision also needs to know which access level that decision
-/// was based on, including whether string results require anonymization.
-/// </summary>
+// AccessLevel is the policy level (guards, anonymization); LoginLevel is the level whose login connects. Callers resolve both
+// from this one result, so the guard and the connection cannot disagree.
 public sealed record QuerySafetyCheckResult(AccessLevel AccessLevel, bool IsWriteAllowed)
 {
     // Preserve the caller's immutable target for downstream operations.
     public DatabaseTargetContext? Target { get; init; }
+
+    public AccessLevel LoginLevel { get; init; } = AccessLevel;
 }
 
-/// <summary>
-/// Shared query and batch safety checks for an already resolved database target.
-/// </summary>
 public interface IQuerySafetyValidator
 {
     Task<Result<QuerySafetyCheckResult>> ValidateTargetQuerySafetyAsync(
@@ -29,13 +23,11 @@ public interface IQuerySafetyValidator
         DatabaseTargetContext target, string query, CancellationToken cancellationToken = default);
 }
 
-/// <inheritdoc/>
 internal sealed class QuerySafetyValidator : IQuerySafetyValidator
 {
     private readonly IAccessLevelProvider _accessLevelProvider;
     private readonly IReadOnlyGuard _readOnlyGuard;
 
-    /// <summary>Initializes a new instance of <see cref="QuerySafetyValidator"/>.</summary>
     public QuerySafetyValidator(
         IAccessLevelProvider accessLevelProvider,
         IReadOnlyGuard readOnlyGuard)
@@ -79,13 +71,13 @@ internal sealed class QuerySafetyValidator : IQuerySafetyValidator
             return SqlToAiError.SafetyCheckFailed("Switching database context via USE statement is not permitted; specify the target database in the tool arguments.");
         }
 
-        var levelResult = await _accessLevelProvider.GetTargetAccessLevelAsync(target, cancellationToken).ConfigureAwait(false);
-        if (levelResult.IsFailure)
+        var accessResult = await _accessLevelProvider.GetTargetAccessAsync(target, cancellationToken).ConfigureAwait(false);
+        if (accessResult.IsFailure)
         {
-            return levelResult.Error;
+            return accessResult.Error;
         }
 
-        AccessLevel accessLevel = levelResult.Value;
+        AccessLevel accessLevel = accessResult.Value.Level;
         if (accessLevel == AccessLevel.None)
         {
             return AccessDenied.Error(target);
@@ -110,6 +102,6 @@ internal sealed class QuerySafetyValidator : IQuerySafetyValidator
             return SqlToAiError.MultipleStatementsForbidden();
         }
 
-        return new QuerySafetyCheckResult(accessLevel, writeAllowed) { Target = target };
+        return new QuerySafetyCheckResult(accessLevel, writeAllowed) { Target = target, LoginLevel = accessResult.Value.LoginLevel };
     }
 }

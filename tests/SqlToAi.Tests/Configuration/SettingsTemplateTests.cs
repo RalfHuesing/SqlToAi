@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
 using SqlToAi.Configuration;
+using SqlToAi.Domain;
 using SqlToAi.Tests.TestSupport;
 
 namespace SqlToAi.Tests.Configuration;
@@ -43,12 +44,35 @@ public sealed class SettingsTemplateTests
     }
 
     [Fact]
-    public void ShippedTemplate_ServerLoginEntriesAreEmptyAndInherit()
+    public void ShippedTemplate_ServerLoginEntriesOnlyCarryAllowServerAdminAndInherit()
     {
         JsonObject logins = (JsonObject)SettingsMigrator.Template["SqlToAi"]!["Servers"]!["primary"]!["Logins"]!;
 
         Assert.Equal(LevelLogins.Levels.Count, logins.Count);
-        Assert.All(logins, entry => Assert.Empty(Assert.IsType<JsonObject>(entry.Value)));
+        Assert.All(logins, entry =>
+        {
+            var login = Assert.IsType<JsonObject>(entry.Value);
+            var property = Assert.Single(login);
+            Assert.Equal(nameof(LevelLoginOptions.AllowServerAdmin), property.Key);
+            Assert.False(property.Value!.GetValue<bool>());
+        });
+
+        SqlToAiOptions options = BindTemplate();
+        foreach (AccessLevel level in LevelLogins.Levels)
+        {
+            var entry = options.Servers["primary"].Logins.Get(level)!;
+            Assert.False(entry.IsConfigured);
+            Assert.True(entry.Enabled);
+        }
+    }
+
+    [Fact]
+    public void ShippedTemplate_AllowsNoServerAdminByDefault()
+    {
+        SqlToAiOptions options = BindTemplate();
+
+        Assert.All(LevelLogins.Levels, level => Assert.False(options.Logins.Get(level)!.AllowServerAdmin));
+        Assert.Equal(30, options.Discovery.CommandTimeoutSeconds);
     }
 
     [Fact]
@@ -115,8 +139,8 @@ public sealed class SettingsTemplateTests
             {
                 foreach (string nested in CollectOptionPaths(propertyType, path))
                 {
-                    // Server login entries are intentionally empty so that they inherit the global login.
-                    if (IsBelowServerLoginEntry(nested)) continue;
+                    // Server login entries only carry AllowServerAdmin, so that they inherit the rest of the global login.
+                    if (IsBelowServerLoginEntry(nested) && !nested.EndsWith("." + nameof(LevelLoginOptions.AllowServerAdmin), StringComparison.Ordinal)) continue;
                     yield return nested;
                 }
             }

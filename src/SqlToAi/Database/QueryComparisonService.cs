@@ -109,8 +109,8 @@ public sealed class QueryComparisonService : IQueryComparisonService
         }
 
         // Both queries run on one connection, so they must have been validated at the same level.
-        AccessLevel accessLevel = safetyResultA.Value.AccessLevel;
-        if (safetyResultB.Value.AccessLevel != accessLevel)
+        AccessLevel loginLevel = safetyResultA.Value.LoginLevel;
+        if (safetyResultB.Value.AccessLevel != safetyResultA.Value.AccessLevel || safetyResultB.Value.LoginLevel != loginLevel)
         {
             return SqlToAiError.SafetyCheckFailed(
                 $"The access level of '{target.QualifiedName}' changed while the comparison was prepared. Retry the request.");
@@ -120,8 +120,8 @@ public sealed class QueryComparisonService : IQueryComparisonService
 
         try
         {
-            await using var connection = _dependencies.ConnectionFactory.CreateTargetConnection(target, accessLevel);
-            await PrimaryConnection.OpenTargetAsync(connection, target, accessLevel, cancellationToken);
+            await using var connection = _dependencies.ConnectionFactory.CreateTargetConnection(target, loginLevel);
+            await PrimaryConnection.OpenTargetAsync(connection, target, loginLevel, cancellationToken);
 
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
 

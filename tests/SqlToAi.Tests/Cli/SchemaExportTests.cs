@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using SqlToAi.Cli;
 using SqlToAi.Database;
 using SqlToAi.Domain;
+using SqlToAi.Security;
 using SqlToAi.Tests.Database;
 using SqlToAi.Tests.TestSupport;
 
@@ -136,6 +137,42 @@ public sealed class SchemaExportTests
         Assert.True((await export.ExportAsync(TestConstants.QualifiedDatabaseName, root, Token)).IsFailure);
         Assert.Empty(proxy.Calls);
         Assert.Single(Directory.GetFileSystemEntries(root));
+    }
+
+    [Fact]
+    public async Task Export_ResolvesTheAccessLevelOnce_AndUsesItForEveryObject()
+    {
+        using var temp = TestTempDirectory.Create();
+        var table = Object(1, "Orders");
+        var view = Object(2, "OrderView", SchemaObjectKind.View);
+        var routine = Object(3, "LoadOrders", SchemaObjectKind.Procedure);
+        var (export, proxy) = Create(table, view, routine);
+        proxy.Access = new TargetAccess(AccessLevel.ReadOnlyAnonymized, AccessLevel.ReadOnly);
+
+        var result = await export.ExportAsync(TestConstants.QualifiedDatabaseName, temp.GetPath("dump"), Token);
+
+        Assert.True(result.IsSuccess);
+        var request = Assert.Single(proxy.VerifiedRequests);
+        Assert.Equal(TestConstants.QualifiedDatabaseName, request.QualifiedName);
+        Assert.NotEmpty(proxy.Verified);
+        Assert.All(proxy.Verified, verified => Assert.Same(proxy.Verified[0], verified));
+        Assert.Equal(proxy.Access, proxy.Verified[0].Access);
+        Assert.Equal(proxy.Calls.Count, proxy.Verified.Count);
+    }
+
+    [Fact]
+    public async Task Export_StopsWithTheVerificationError_WithoutAnyExportCall()
+    {
+        using var temp = TestTempDirectory.Create();
+        var (export, proxy) = Create(Object(1, "Orders"));
+        proxy.VerifyFailure = SqlToAiError.InfrastructureError("discovery failed");
+
+        var result = await export.ExportAsync(TestConstants.QualifiedDatabaseName, temp.GetPath("dump"), Token);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(proxy.VerifyFailure, result.Error);
+        Assert.Empty(proxy.Calls);
+        Assert.False(Directory.Exists(temp.GetPath("dump")));
     }
 
     [Theory]
@@ -383,10 +420,26 @@ public sealed class SchemaExportTests
         internal int InteractiveCalls { get; private set; }
         internal Func<IReadOnlyList<string>, CancellationToken, Task<Result<IReadOnlyList<SchemaObject>>>>? ResolveSelected { get; set; }
 
+        internal List<DatabaseTargetContext> VerifiedRequests { get; } = [];
+        internal List<VerifiedSchemaTarget> Verified { get; } = [];
+        internal SqlToAiError? VerifyFailure { get; set; }
+        internal TargetAccess Access { get; set; } = new(AccessLevel.ReadOnly, AccessLevel.ReadOnly);
+
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
-            Targets.Add(Assert.IsType<DatabaseTargetContext>(args![0]));
             string method = targetMethod!.Name;
+            if (method == nameof(ISchemaService.VerifyTargetAsync))
+            {
+                var requested = Assert.IsType<DatabaseTargetContext>(args![0]);
+                VerifiedRequests.Add(requested);
+                return Task.FromResult(VerifyFailure is { } verifyFailure
+                    ? Result<VerifiedSchemaTarget>.Failure(verifyFailure)
+                    : Result<VerifiedSchemaTarget>.Success(new VerifiedSchemaTarget(requested, Access)));
+            }
+
+            var verified = Assert.IsType<VerifiedSchemaTarget>(args![0]);
+            Verified.Add(verified);
+            Targets.Add(verified.Target);
             Calls.Add(method);
             if (method == "GetSelectedExportObjectsAsync")
                 return ResolveSelected!((IReadOnlyList<string>)args![1]!, (CancellationToken)args[2]!);

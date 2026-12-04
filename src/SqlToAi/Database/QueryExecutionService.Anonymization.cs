@@ -62,7 +62,7 @@ public sealed partial class QueryExecutionService
         ResultColumn[] columns,
         bool anonymize,
         DatabaseTargetContext target,
-        AccessLevel accessLevel,
+        AccessLevel loginLevel,
         IAnonymizationRuleProvider? ruleProvider,
         bool useTokenization,
         CancellationToken cancellationToken)
@@ -74,7 +74,7 @@ public sealed partial class QueryExecutionService
 
         var columnOrigins = GetColumnOrigins(reader);
         bool[]? centralExclusions = ruleProvider != null
-            ? await ResolveCentralExclusionsAsync(ruleProvider, target, accessLevel, columns, columnOrigins, cancellationToken).ConfigureAwait(false)
+            ? await ResolveCentralExclusionsAsync(ruleProvider, target, loginLevel, columns, columnOrigins, cancellationToken).ConfigureAwait(false)
             : null;
 
         return new AnonymizationContext(true, columnOrigins, centralExclusions, useTokenization, target);
@@ -85,19 +85,15 @@ public sealed partial class QueryExecutionService
         ResultColumn[] columns,
         bool anonymize,
         DatabaseTargetContext target,
-        AccessLevel accessLevel,
+        AccessLevel loginLevel,
         CancellationToken cancellationToken) =>
-        ResolveAnonymizationContextAsync(reader, columns, anonymize, target, accessLevel, _anonymizationRuleProvider, _tokenizationOptions.IsUsable, cancellationToken);
+        ResolveAnonymizationContextAsync(reader, columns, anonymize, target, loginLevel, _anonymizationRuleProvider, _tokenizationOptions.IsUsable, cancellationToken);
 
-    /// <summary>
-    /// Resolves the central rule provider's exclusion decision once per column ordinal (not per
-    /// row), so a 1000-row result only pays for N rule lookups instead of N × rowCount. Passes the
-    /// resolved base schema alongside the base table, so a same-named table in a different schema
-    /// never inherits a rule scoped to another schema.
-    /// </summary>
+    // One rule lookup per column ordinal instead of per row. The base schema is part of the lookup, so a same-named table
+    // in another schema never inherits a rule scoped to a different schema.
     private static async Task<bool[]> ResolveCentralExclusionsAsync(
         IAnonymizationRuleProvider ruleProvider,
-        DatabaseTargetContext target, AccessLevel accessLevel, ResultColumn[] columns, ColumnOrigin?[] columnOrigins, CancellationToken cancellationToken)
+        DatabaseTargetContext target, AccessLevel loginLevel, ResultColumn[] columns, ColumnOrigin?[] columnOrigins, CancellationToken cancellationToken)
     {
         var result = new bool[columnOrigins.Length];
         foreach (var column in columns)
@@ -112,7 +108,7 @@ public sealed partial class QueryExecutionService
             }
 
             result[column.Ordinal] = await ruleProvider.IsExcludedAsync(
-                target, origin.SchemaName, origin.TableName, origin.ColumnName, cancellationToken, accessLevel).ConfigureAwait(false);
+                target, loginLevel, origin.SchemaName, origin.TableName, origin.ColumnName, cancellationToken).ConfigureAwait(false);
         }
         return result;
     }

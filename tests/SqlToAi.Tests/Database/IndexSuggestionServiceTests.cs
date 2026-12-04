@@ -35,7 +35,7 @@ public sealed class IndexSuggestionServiceTests
         var options = new SqlToAiOptions().WithNamedServers(TestTargets.ServerAlias);
         return new IndexSuggestionService(
             factory,
-            new FakeSecurityGuard(isAllowed).Apply(new FakeAccessLevelProvider(accessLevel)),
+            new FakeAccessLevelProvider(isAllowed ? accessLevel : AccessLevel.None),
             Options.Create(options),
             NullLogger<IndexSuggestionService>.Instance);
     }

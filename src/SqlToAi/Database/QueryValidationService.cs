@@ -82,8 +82,8 @@ public sealed class QueryValidationService : IQueryValidationService
 
         try
         {
-            await using var connection = _connectionFactory.CreateTargetConnection(target, safetyResult.Value.AccessLevel);
-            await PrimaryConnection.OpenTargetAsync(connection, target, safetyResult.Value.AccessLevel, cancellationToken);
+            await using var connection = _connectionFactory.CreateTargetConnection(target, safetyResult.Value.LoginLevel);
+            await PrimaryConnection.OpenTargetAsync(connection, target, safetyResult.Value.LoginLevel, cancellationToken);
 
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
             bool validationFailed = false;

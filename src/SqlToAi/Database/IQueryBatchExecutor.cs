@@ -3,12 +3,8 @@ using SqlToAi.Domain;
 
 namespace SqlToAi.Database;
 
-/// <summary>
-/// Execution unit shared by single-query and script-batch execution. Every caller resolves the
-/// qualified target once at its entry point and passes the immutable context here, so token and
-/// rule operations always use the scoped target-aware APIs. <see cref="DatabaseName"/> carries the
-/// canonical qualified label for diagnostics and report fields.
-/// </summary>
+// Every caller resolves the qualified target once and passes the immutable context here, so token and rule operations
+// always use the scoped target-aware APIs. LoginLevel is the login of the executing connection; rule lookups reuse it.
 internal sealed record QueryBatchExecutionArgs(
     DbConnection Connection,
     DbTransaction? Transaction,
@@ -18,7 +14,7 @@ internal sealed record QueryBatchExecutionArgs(
     bool Anonymize,
     object? Parameters,
     DatabaseTargetContext Target,
-    AccessLevel AccessLevel);
+    AccessLevel LoginLevel);
 
 internal interface IQueryBatchExecutor
 {

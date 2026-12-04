@@ -51,8 +51,8 @@ public sealed class AccessLevelProviderIntegrationTests
         var result = await _fx.Catalog.ListDatabasesAsync(_server, TestContext.Current.CancellationToken);
 
         Assert.True(result.IsSuccess, IntegrationAssertions.FormatFailure(result));
-        Assert.Contains(_db, result.Value, StringComparer.OrdinalIgnoreCase);
-        Assert.DoesNotContain("master", result.Value, StringComparer.OrdinalIgnoreCase);
-        Assert.DoesNotContain("tempdb", result.Value, StringComparer.OrdinalIgnoreCase);
+        Assert.Contains(_db, result.Value.Names, StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain("master", result.Value.Names, StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain("tempdb", result.Value.Names, StringComparer.OrdinalIgnoreCase);
     }
 }

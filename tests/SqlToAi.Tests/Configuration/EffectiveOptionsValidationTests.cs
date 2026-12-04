@@ -16,6 +16,8 @@ public sealed class EffectiveOptionsValidationTests
         { "incomplete-global-login", "SqlToAi:Logins:ReadOnly" },
         { "incomplete-server-login", "SqlToAi:Servers:primary:Logins:ReadWrite" },
         { "negative-discovery-ttl", "SqlToAi.Discovery.CacheTtlSeconds" },
+        { "discovery-timeout", "SqlToAi.Discovery.CommandTimeoutSeconds" },
+        { "negative-discovery-timeout", "SqlToAi.Discovery.CommandTimeoutSeconds" },
         { "schema-count", "SqlToAi.SchemaBatch.MaxInputCount" },
         { "schema-bytes", "SqlToAi.SchemaBatch.MaxResponseBytes" },
         { "app-retention", "SqlToAi.Logging.AppLog.RetainedFileCount" },
@@ -133,6 +135,8 @@ public sealed class EffectiveOptionsValidationTests
             case "incomplete-global-login": settings["SqlToAi:Logins:ReadOnly:UserId"] = "global-login"; break;
             case "incomplete-server-login": settings.Remove("SqlToAi:Servers:primary:Logins:ReadWrite:UserId"); break;
             case "negative-discovery-ttl": settings["SqlToAi:Discovery:CacheTtlSeconds"] = "-1"; break;
+            case "discovery-timeout": settings["SqlToAi:Discovery:CommandTimeoutSeconds"] = "0"; break;
+            case "negative-discovery-timeout": settings["SqlToAi:Discovery:CommandTimeoutSeconds"] = "-5"; break;
             case "schema-count": settings["SqlToAi:SchemaBatch:MaxInputCount"] = "0"; break;
             case "schema-bytes": settings["SqlToAi:SchemaBatch:MaxResponseBytes"] = "-1"; break;
             case "app-retention": settings["SqlToAi:Logging:AppLog:RetainedFileCount"] = "0"; break;

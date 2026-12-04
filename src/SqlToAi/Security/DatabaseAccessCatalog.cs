@@ -13,25 +13,31 @@ public sealed class DatabaseAccessCatalog : IDatabaseAccessCatalog, IRefreshable
 {
     internal static readonly TimeSpan FailureSnapshotTtl = TimeSpan.FromSeconds(10);
 
-    private sealed record LevelFailure(SqlToAiError Error);
-
     private sealed class Snapshot(
-        IReadOnlyDictionary<string, AccessLevel> levelsByName,
+        IReadOnlyDictionary<string, TargetAccess> accessByName,
         IReadOnlyCollection<string> rawNames,
-        IReadOnlyDictionary<AccessLevel, LevelFailure> failures,
+        IReadOnlyDictionary<AccessLevel, SqlToAiError> failures,
         int configuredLevelCount)
     {
-        public IReadOnlyDictionary<string, AccessLevel> LevelsByName { get; } = levelsByName;
+        public IReadOnlyDictionary<string, TargetAccess> AccessByName { get; } = accessByName;
 
         public IReadOnlyCollection<string> RawNames { get; } = rawNames;
 
-        public IReadOnlyDictionary<AccessLevel, LevelFailure> Failures { get; } = failures;
+        public IReadOnlyDictionary<AccessLevel, SqlToAiError> Failures { get; } = failures;
 
         public bool HasFailures => Failures.Count > 0;
 
         public bool AllFailed => configuredLevelCount > 0 && Failures.Count == configuredLevelCount;
 
-        public SqlToAiError FirstError => Failures.OrderBy(entry => (int)entry.Key).First().Value.Error;
+        // The most restrictive failed level first: it is the one most likely to explain a denial.
+        public (AccessLevel Level, SqlToAiError Error) FirstFailure
+        {
+            get
+            {
+                AccessLevel level = LevelLogins.Levels.First(Failures.ContainsKey);
+                return (level, Failures[level]);
+            }
+        }
     }
 
     private readonly SqlToAiOptions _options;
@@ -40,6 +46,7 @@ public sealed class DatabaseAccessCatalog : IDatabaseAccessCatalog, IRefreshable
     private readonly ILogger<DatabaseAccessCatalog> _logger;
     private readonly TtlCache<string, Snapshot> _cache = new();
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _loadGates = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<(string Alias, AccessLevel Level, string Kind), byte> _logged = new();
 
     public DatabaseAccessCatalog(
         IDatabaseConnectionFactory connectionFactory,
@@ -67,28 +74,37 @@ public sealed class DatabaseAccessCatalog : IDatabaseAccessCatalog, IRefreshable
 
         if (!_targets.TryGetServerOptions(target.ServerAlias, out NamedServerOptions? server)
             || server is null
-            || TargetAccessPolicy.IsExcluded(server, target.DatabaseName)
-            || ConfiguredLevels(target.ServerAlias, server).Count == 0)
+            || TargetAccessPolicy.IsExcluded(server, target.DatabaseName))
         {
-            return new TargetAccess(AccessLevel.None, null);
+            return TargetAccess.None;
         }
 
-        Snapshot snapshot = await GetSnapshotAsync(target.ServerAlias, server, cancellationToken).ConfigureAwait(false);
-        if (snapshot.AllFailed)
+        var configured = ConfiguredLevels(target.ServerAlias, server);
+        if (configured.Count == 0)
         {
-            return snapshot.FirstError;
+            return TargetAccess.None;
         }
 
-        if (!snapshot.LevelsByName.TryGetValue(target.DatabaseName, out AccessLevel level) || level == AccessLevel.None)
+        Snapshot snapshot = await GetSnapshotAsync(target.ServerAlias, configured, cancellationToken).ConfigureAwait(false);
+        if (snapshot.AccessByName.TryGetValue(target.DatabaseName, out TargetAccess? access) && access.Level != AccessLevel.None)
         {
-            return new TargetAccess(AccessLevel.None, null);
+            return access;
         }
 
-        EffectiveLogin? login = LevelLogins.Resolve(_options, target.ServerAlias, server, level);
-        return new TargetAccess(level, login?.SettingsPath);
+        // A failed level may be the one that grants or restricts this database, so the denial names it instead of the generic block.
+        if (snapshot.HasFailures)
+        {
+            (AccessLevel level, SqlToAiError error) = snapshot.FirstFailure;
+            return error with
+            {
+                Message = $"Database '{target.QualifiedName}' is unavailable because database discovery for the {level} level on server '{target.ServerAlias}' failed. {error.Message}"
+            };
+        }
+
+        return TargetAccess.None;
     }
 
-    public async Task<Result<IReadOnlyList<string>>> ListDatabasesAsync(string serverAlias, CancellationToken cancellationToken = default)
+    public async Task<Result<DatabaseListing>> ListDatabasesAsync(string serverAlias, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         Result<string> alias = _targets.ResolveServerAlias(serverAlias);
@@ -97,27 +113,32 @@ public sealed class DatabaseAccessCatalog : IDatabaseAccessCatalog, IRefreshable
             return alias.Error;
         }
 
-        if (!_targets.TryGetServerOptions(alias.Value, out NamedServerOptions? server)
-            || server is null
-            || ConfiguredLevels(alias.Value, server).Count == 0)
+        if (!_targets.TryGetServerOptions(alias.Value, out NamedServerOptions? server) || server is null)
         {
-            return Result<IReadOnlyList<string>>.Success([]);
+            return new DatabaseListing([], null);
         }
 
-        Snapshot snapshot = await GetSnapshotAsync(alias.Value, server, cancellationToken).ConfigureAwait(false);
+        var configured = ConfiguredLevels(alias.Value, server);
+        if (configured.Count == 0)
+        {
+            return new DatabaseListing([],
+                $"Note: No level login is configured for server '{alias.Value}', so no databases are available. Configure a login under SqlToAi:Servers:{alias.Value}:Logins or SqlToAi:Logins.");
+        }
+
+        Snapshot snapshot = await GetSnapshotAsync(alias.Value, configured, cancellationToken).ConfigureAwait(false);
         if (snapshot.AllFailed)
         {
-            return snapshot.FirstError;
+            return snapshot.FirstFailure.Error;
         }
 
         IReadOnlyList<string> names = snapshot.RawNames
             .Where(name => !TargetAccessPolicy.IsExcluded(server, name)
-                && snapshot.LevelsByName.TryGetValue(name, out AccessLevel level)
-                && level != AccessLevel.None)
+                && snapshot.AccessByName.TryGetValue(name, out TargetAccess? access)
+                && access.Level != AccessLevel.None)
             .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(name => name, StringComparer.Ordinal)
             .ToList();
-        return Result<IReadOnlyList<string>>.Success(names);
+        return new DatabaseListing(names, snapshot.HasFailures ? DescribeIncompleteList(alias.Value, configured, snapshot) : null);
     }
 
     public int Invalidate(string? serverAlias) => serverAlias is null
@@ -128,6 +149,15 @@ public sealed class DatabaseAccessCatalog : IDatabaseAccessCatalog, IRefreshable
     {
         TimeSpan ttl = TimeSpan.FromSeconds(configuredSeconds);
         return hasFailures && ttl > FailureSnapshotTtl ? FailureSnapshotTtl : ttl;
+    }
+
+    private static string DescribeIncompleteList(
+        string serverAlias, List<(AccessLevel Level, EffectiveLogin Login)> configured, Snapshot snapshot)
+    {
+        string failed = string.Join(", ", configured
+            .Where(entry => snapshot.Failures.ContainsKey(entry.Level))
+            .Select(entry => $"{entry.Level} ({entry.Login.SettingsPath})"));
+        return $"Note: The list may be incomplete. Database discovery on server '{serverAlias}' failed or was rejected for: {failed}. Databases reachable through these logins are hidden until it succeeds; see the server log.";
     }
 
     private List<(AccessLevel Level, EffectiveLogin Login)> ConfiguredLevels(string serverAlias, NamedServerOptions server)
@@ -144,7 +174,8 @@ public sealed class DatabaseAccessCatalog : IDatabaseAccessCatalog, IRefreshable
         return levels;
     }
 
-    private async Task<Snapshot> GetSnapshotAsync(string serverAlias, NamedServerOptions server, CancellationToken cancellationToken)
+    private async Task<Snapshot> GetSnapshotAsync(
+        string serverAlias, List<(AccessLevel Level, EffectiveLogin Login)> configured, CancellationToken cancellationToken)
     {
         if (_cache.TryGetValue(serverAlias, out Snapshot? cached))
         {
@@ -158,7 +189,7 @@ public sealed class DatabaseAccessCatalog : IDatabaseAccessCatalog, IRefreshable
         {
             return await _cache.GetOrLoadAsync(
                 serverAlias,
-                token => LoadSnapshotAsync(serverAlias, server, token),
+                token => LoadSnapshotAsync(serverAlias, configured, token),
                 snapshot => GetSnapshotTtl(snapshot.HasFailures, _options.Discovery.CacheTtlSeconds),
                 cancellationToken).ConfigureAwait(false);
         }
@@ -168,16 +199,16 @@ public sealed class DatabaseAccessCatalog : IDatabaseAccessCatalog, IRefreshable
         }
     }
 
-    private async Task<Snapshot> LoadSnapshotAsync(string serverAlias, NamedServerOptions server, CancellationToken cancellationToken)
+    private async Task<Snapshot> LoadSnapshotAsync(
+        string serverAlias, List<(AccessLevel Level, EffectiveLogin Login)> configured, CancellationToken cancellationToken)
     {
-        var configured = ConfiguredLevels(serverAlias, server);
         var results = await Task.WhenAll(configured.Select(entry =>
             LoadLevelAsync(serverAlias, entry.Level, entry.Login, cancellationToken))).ConfigureAwait(false);
 
-        var failures = new Dictionary<AccessLevel, LevelFailure>();
+        var failures = new Dictionary<AccessLevel, SqlToAiError>();
         var grantedByName = new Dictionary<string, HashSet<AccessLevel>>(StringComparer.OrdinalIgnoreCase);
         var rawNames = new HashSet<string>(StringComparer.Ordinal);
-        foreach ((AccessLevel level, LevelDatabases? databases, LevelFailure? failure) in results)
+        foreach ((AccessLevel level, LevelDatabases? databases, SqlToAiError? failure) in results)
         {
             if (failure is not null || databases is null)
             {
@@ -198,25 +229,43 @@ public sealed class DatabaseAccessCatalog : IDatabaseAccessCatalog, IRefreshable
         }
 
         AccessLevel[] failedLevels = [.. failures.Keys];
-        var levelsByName = new Dictionary<string, AccessLevel>(StringComparer.OrdinalIgnoreCase);
+        var accessByName = new Dictionary<string, TargetAccess>(StringComparer.OrdinalIgnoreCase);
         foreach ((string name, HashSet<AccessLevel> granted) in grantedByName)
         {
-            levelsByName[name] = TargetAccessPolicy.Combine(granted, failedLevels);
+            accessByName[name] = TargetAccessPolicy.Resolve(granted, failedLevels);
         }
 
-        return new Snapshot(levelsByName, rawNames, failures, configured.Count);
+        return new Snapshot(accessByName, rawNames, failures, configured.Count);
     }
 
-    private async Task<(AccessLevel Level, LevelDatabases? Databases, LevelFailure? Failure)> LoadLevelAsync(
+    private async Task<(AccessLevel Level, LevelDatabases? Databases, SqlToAiError? Failure)> LoadLevelAsync(
         string serverAlias, AccessLevel level, EffectiveLogin login, CancellationToken cancellationToken)
     {
         try
         {
             LevelDatabases databases = await _source.LoadAsync(serverAlias, level, cancellationToken).ConfigureAwait(false);
-            if (databases.IsSysAdmin)
+            if (!databases.IsServerAdmin)
+            {
+                return (level, databases, null);
+            }
+
+            if (!login.Login.AllowServerAdmin)
+            {
+                if (_logged.TryAdd((serverAlias, level, "reject"), 0))
+                {
+                    _logger.LogWarning(
+                        "The login at {SettingsPath} is a sysadmin or has CONTROL SERVER and is rejected: it bypasses the database permissions that define the {Level} level. Use a login with limited permissions, or set AllowServerAdmin at that path.",
+                        login.SettingsPath, level);
+                }
+
+                return (level, null, SqlToAiError.SafetyCheckFailed(
+                    $"The {level} login at {login.SettingsPath} is a sysadmin or has CONTROL SERVER, so it bypasses database permissions. Use a login with limited permissions, or set AllowServerAdmin to true at {login.SettingsPath}."));
+            }
+
+            if (_logged.TryAdd((serverAlias, level, "allowed"), 0))
             {
                 _logger.LogWarning(
-                    "The login at {SettingsPath} is a member of the sysadmin server role and can access every database, regardless of the permissions granted for the {Level} level. Use a dedicated login with limited permissions.",
+                    "The login at {SettingsPath} is a sysadmin or has CONTROL SERVER (AllowServerAdmin is set) and can access every database, regardless of the permissions granted for the {Level} level.",
                     login.SettingsPath, level);
             }
 
@@ -232,7 +281,7 @@ public sealed class DatabaseAccessCatalog : IDatabaseAccessCatalog, IRefreshable
             _logger.LogWarning(
                 "Database discovery failed for the login at {SettingsPath} ({FailureType}); the {Level} level grants no databases until it succeeds.",
                 login.SettingsPath, failureType, level);
-            return (level, null, new LevelFailure(error));
+            return (level, null, error);
         }
     }
 

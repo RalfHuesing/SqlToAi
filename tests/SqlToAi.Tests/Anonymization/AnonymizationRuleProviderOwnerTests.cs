@@ -193,7 +193,7 @@ public sealed class AnonymizationRuleProviderOwnerTests
         var factory = new TargetConnectionFactory([new("%", "Customers", "Email", false)]);
         var provider = BuildProvider(options, factory);
 
-        bool excluded = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), "dbo", "Customers", "Email", TestContext.Current.CancellationToken);
+        bool excluded = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, "dbo", "Customers", "Email", TestContext.Current.CancellationToken);
 
         Assert.False(excluded);
         Assert.Equal(0, factory.TargetConnectionCount);
@@ -209,7 +209,7 @@ public sealed class AnonymizationRuleProviderOwnerTests
         var factory = new TargetConnectionFactory([new("%", "Customers", "Email", false)]);
         var provider = BuildProvider(options, factory);
 
-        bool excluded = await provider.IsExcludedAsync(target, "dbo", "Customers", "Email", TestContext.Current.CancellationToken);
+        bool excluded = await provider.IsExcludedAsync(target, AccessLevel.ReadOnlyAnonymized, "dbo", "Customers", "Email", TestContext.Current.CancellationToken);
 
         Assert.False(excluded);
         Assert.Equal(0, factory.TargetConnectionCount);
@@ -222,8 +222,8 @@ public sealed class AnonymizationRuleProviderOwnerTests
         var factory = new TargetConnectionFactory([new("App/Db", "%", "Email", false)]);
         var provider = BuildProvider(options, factory);
 
-        bool excludedSlashDb = await provider.IsExcludedAsync(ResolveTarget(options, "test/App/Db"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
-        bool excludedOtherDb = await provider.IsExcludedAsync(ResolveTarget(options, "test/OtherDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+        bool excludedSlashDb = await provider.IsExcludedAsync(ResolveTarget(options, "test/App/Db"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+        bool excludedOtherDb = await provider.IsExcludedAsync(ResolveTarget(options, "test/OtherDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
 
         Assert.True(excludedSlashDb);
         Assert.False(excludedOtherDb);
@@ -240,8 +240,8 @@ public sealed class AnonymizationRuleProviderOwnerTests
         ]);
         var provider = BuildProvider(options, factory);
 
-        bool emailExcluded = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), "dbo", "Customers", "Email", TestContext.Current.CancellationToken);
-        bool nameExcluded = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), "dbo", "Customers", "Name", TestContext.Current.CancellationToken);
+        bool emailExcluded = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, "dbo", "Customers", "Email", TestContext.Current.CancellationToken);
+        bool nameExcluded = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, "dbo", "Customers", "Name", TestContext.Current.CancellationToken);
 
         Assert.True(emailExcluded);
         Assert.False(nameExcluded);
@@ -256,8 +256,8 @@ public sealed class AnonymizationRuleProviderOwnerTests
         var factory = new TargetConnectionFactory([new("%", "Customers", "Email", false)]);
         var provider = BuildProvider(options, factory);
 
-        bool testExcluded = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
-        bool prodExcluded = await provider.IsExcludedAsync(ResolveTarget(options, "prod/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+        bool testExcluded = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+        bool prodExcluded = await provider.IsExcludedAsync(ResolveTarget(options, "prod/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
 
         Assert.True(testExcluded);
         Assert.True(prodExcluded);
@@ -276,8 +276,8 @@ public sealed class AnonymizationRuleProviderOwnerTests
         });
         var provider = BuildProvider(options, factory);
 
-        bool appDbExcluded = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
-        bool otherDbExcluded = await provider.IsExcludedAsync(ResolveTarget(options, "test/OtherDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+        bool appDbExcluded = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+        bool otherDbExcluded = await provider.IsExcludedAsync(ResolveTarget(options, "test/OtherDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
 
         Assert.True(appDbExcluded);
         Assert.False(otherDbExcluded);
@@ -295,7 +295,7 @@ public sealed class AnonymizationRuleProviderOwnerTests
         var provider = BuildProvider(options, factory);
 
         bool excluded = await provider.IsExcludedAsync(
-            ResolveTarget(options, "test/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken, level);
+            ResolveTarget(options, "test/AppDb"), level, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
 
         Assert.True(excluded);
         Assert.Equal([level], factory.RequestedLevels);
@@ -308,8 +308,8 @@ public sealed class AnonymizationRuleProviderOwnerTests
         var factory = new TargetConnectionFactory([new("%", "Customers", "Email", false)]);
         var provider = BuildProvider(options, factory);
 
-        bool first = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
-        bool second = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+        bool first = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+        bool second = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
 
         Assert.True(first);
         Assert.True(second);
@@ -330,8 +330,8 @@ public sealed class AnonymizationRuleProviderOwnerTests
         var dedicated = new DedicatedConnectionFactory(dedicatedRows);
         var provider = BuildDedicatedProvider(options, factory, dedicated);
 
-        bool testExcluded = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
-        bool prodExcluded = await provider.IsExcludedAsync(ResolveTarget(options, "prod/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+        bool testExcluded = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+        bool prodExcluded = await provider.IsExcludedAsync(ResolveTarget(options, "prod/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
 
         // Independent per-owner cache loads against the same dedicated source: the two loads return
         // contrasting rules, so a shared cache entry would make both results identical.
@@ -352,7 +352,7 @@ public sealed class AnonymizationRuleProviderOwnerTests
         var dedicated = new DedicatedConnectionFactory(failingConnection);
         var provider = BuildDedicatedProvider(options, factory, dedicated);
 
-        bool excluded = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+        bool excluded = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
 
         Assert.False(excluded); // default masking after the failed dedicated open
         Assert.Equal(1, failingConnection.OpenCount); // the dedicated open was actually attempted
@@ -371,8 +371,8 @@ public sealed class AnonymizationRuleProviderOwnerTests
         var dedicated = new DedicatedConnectionFactory(failingConnection);
         var provider = BuildDedicatedProvider(options, factory, dedicated);
 
-        bool testExcluded = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
-        bool prodExcluded = await provider.IsExcludedAsync(ResolveTarget(options, "prod/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+        bool testExcluded = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+        bool prodExcluded = await provider.IsExcludedAsync(ResolveTarget(options, "prod/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
 
         Assert.False(testExcluded); // dedicated open failed -> masking
         Assert.True(prodExcluded); // fallback owner loaded its own exemptions
@@ -388,13 +388,13 @@ public sealed class AnonymizationRuleProviderOwnerTests
         var factory = new TargetConnectionFactory([new("%", "Customers", "Email", false)]);
         var provider = BuildProvider(options, factory);
 
-        bool first = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+        bool first = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
         Assert.True(first);
         Assert.Equal(1, factory.TargetConnectionCount);
 
         options.Servers["test"].AnonymizationRules.TableName = "dbo.OtherRules";
 
-        bool second = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+        bool second = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
         Assert.True(second);
         Assert.Equal(2, factory.TargetConnectionCount); // different rules table -> different cache identity
     }
@@ -411,11 +411,11 @@ public sealed class AnonymizationRuleProviderOwnerTests
             failingTargets: ["test/AppDb"]);
         var provider = BuildProvider(options, factory);
 
-        bool failed = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+        bool failed = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
         Assert.False(failed); // default masking
 
         // A second target with a working source must not be affected and must load its own rules.
-        bool otherDb = await provider.IsExcludedAsync(ResolveTarget(options, "test/OtherDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+        bool otherDb = await provider.IsExcludedAsync(ResolveTarget(options, "test/OtherDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
         Assert.True(otherDb);
         Assert.Equal(["AppDb", "OtherDb"], factory.TargetDatabases);
         Assert.Equal(2, factory.TargetConnectionCount);
@@ -439,7 +439,7 @@ public sealed class AnonymizationRuleProviderOwnerTests
         foreach (string alias in new[] { "test", "prod" })
         {
             bool excluded = await provider.IsExcludedAsync(
-                ResolveTarget(options, $"{alias}/AppDb"), "dbo", "Customers", "Email", TestContext.Current.CancellationToken);
+                ResolveTarget(options, $"{alias}/AppDb"), AccessLevel.ReadOnlyAnonymized, "dbo", "Customers", "Email", TestContext.Current.CancellationToken);
             Assert.False(excluded);
         }
 
@@ -483,10 +483,10 @@ public sealed class AnonymizationRuleProviderOwnerTests
         var logger = new CapturingLogger<AnonymizationRuleProvider>();
         var provider = BuildProvider(options, factory, logger);
 
-        Assert.False(await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), "public", "Customers", "Email", TestContext.Current.CancellationToken));
-        Assert.False(await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), "private", "Customers", "Email", TestContext.Current.CancellationToken));
-        Assert.False(await provider.IsExcludedAsync(ResolveTarget(options, "prod/AppDb"), "public", "Customers", "Email", TestContext.Current.CancellationToken));
-        Assert.True(await provider.IsExcludedAsync(ResolveTarget(options, "prod/AppDb"), "private", "Customers", "Email", TestContext.Current.CancellationToken));
+        Assert.False(await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, "public", "Customers", "Email", TestContext.Current.CancellationToken));
+        Assert.False(await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, "private", "Customers", "Email", TestContext.Current.CancellationToken));
+        Assert.False(await provider.IsExcludedAsync(ResolveTarget(options, "prod/AppDb"), AccessLevel.ReadOnlyAnonymized, "public", "Customers", "Email", TestContext.Current.CancellationToken));
+        Assert.True(await provider.IsExcludedAsync(ResolveTarget(options, "prod/AppDb"), AccessLevel.ReadOnlyAnonymized, "private", "Customers", "Email", TestContext.Current.CancellationToken));
 
         var probeLog = Assert.Single(logger.Entries, item => item.Message.Contains("while loading central rules", StringComparison.Ordinal));
         Assert.Contains("SqlToAi:Servers:test:AnonymizationRules", probeLog.Message);
@@ -515,8 +515,8 @@ public sealed class AnonymizationRuleProviderOwnerTests
         var logger = new CapturingLogger<AnonymizationRuleProvider>();
         var provider = BuildProvider(options, factory, logger);
 
-        Assert.False(await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), "dbo", "Customers", "Email", TestContext.Current.CancellationToken));
-        Assert.False(await provider.IsExcludedAsync(ResolveTarget(options, "prod/AppDb"), "dbo", "Customers", "Email", TestContext.Current.CancellationToken));
+        Assert.False(await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, "dbo", "Customers", "Email", TestContext.Current.CancellationToken));
+        Assert.False(await provider.IsExcludedAsync(ResolveTarget(options, "prod/AppDb"), AccessLevel.ReadOnlyAnonymized, "dbo", "Customers", "Email", TestContext.Current.CancellationToken));
 
         Assert.Equal(2, logger.Entries.Count);
         Assert.Equal(0, factory.TargetConnectionCount);
@@ -538,7 +538,7 @@ public sealed class AnonymizationRuleProviderOwnerTests
         var factory = new TargetConnectionFactory([new("%", "Customers", "Email", false)]);
         var provider = BuildProvider(options, factory);
 
-        bool excluded = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+        bool excluded = await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
 
         Assert.False(excluded);
         Assert.Equal(0, factory.TargetConnectionCount);
@@ -560,11 +560,11 @@ public sealed class AnonymizationRuleProviderOwnerTests
 
         await cancellation.CancelAsync();
         var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            cancelledProvider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), string.Empty, "Customers", "Email", cancellation.Token));
+            cancelledProvider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", cancellation.Token));
         Assert.Equal(cancellation.Token, exception.CancellationToken);
 
         // Nothing was cached: the next call performs a fresh load and succeeds.
-        bool excluded = await cancelledProvider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+        bool excluded = await cancelledProvider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
         Assert.True(excluded);
         Assert.Equal(2, served.TargetConnectionCount);
     }
@@ -579,8 +579,8 @@ public sealed class AnonymizationRuleProviderOwnerTests
         var provider = BuildProvider(options, factory);
         DatabaseTargetContext test = ResolveTarget(options, "test/AppDb");
         DatabaseTargetContext prod = ResolveTarget(options, "prod/AppDb");
-        Assert.True(await provider.IsExcludedAsync(test, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
-        Assert.True(await provider.IsExcludedAsync(prod, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
+        Assert.True(await provider.IsExcludedAsync(test, AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
+        Assert.True(await provider.IsExcludedAsync(prod, AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
         Assert.Equal(2, factory.TargetConnectionCount);
 
         rows.Clear();
@@ -588,8 +588,8 @@ public sealed class AnonymizationRuleProviderOwnerTests
         int cleared = provider.Invalidate(null);
 
         Assert.Equal(2, cleared);
-        Assert.False(await provider.IsExcludedAsync(test, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
-        Assert.False(await provider.IsExcludedAsync(prod, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
+        Assert.False(await provider.IsExcludedAsync(test, AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
+        Assert.False(await provider.IsExcludedAsync(prod, AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
         Assert.Equal(4, factory.TargetConnectionCount);
     }
 
@@ -603,16 +603,16 @@ public sealed class AnonymizationRuleProviderOwnerTests
         var provider = BuildProvider(options, factory);
         DatabaseTargetContext test = ResolveTarget(options, "test/AppDb");
         DatabaseTargetContext prod = ResolveTarget(options, "prod/AppDb");
-        Assert.True(await provider.IsExcludedAsync(test, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
-        Assert.True(await provider.IsExcludedAsync(prod, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
+        Assert.True(await provider.IsExcludedAsync(test, AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
+        Assert.True(await provider.IsExcludedAsync(prod, AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
 
         rows.Clear();
         rows.Add(new("%", "Customers", "Email", true));
         int cleared = provider.Invalidate("test");
 
         Assert.Equal(1, cleared);
-        Assert.False(await provider.IsExcludedAsync(test, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken)); // reloaded
-        Assert.True(await provider.IsExcludedAsync(prod, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken)); // still cached
+        Assert.False(await provider.IsExcludedAsync(test, AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken)); // reloaded
+        Assert.True(await provider.IsExcludedAsync(prod, AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken)); // still cached
         Assert.Equal(3, factory.TargetConnectionCount);
     }
 
@@ -622,8 +622,8 @@ public sealed class AnonymizationRuleProviderOwnerTests
         var options = BuildOptions();
         var factory = new TargetConnectionFactory([new("%", "Customers", "Email", false)]);
         var provider = BuildProvider(options, factory);
-        await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
-        await provider.IsExcludedAsync(ResolveTarget(options, "test/OtherDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+        await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
+        await provider.IsExcludedAsync(ResolveTarget(options, "test/OtherDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken);
 
         Assert.Equal(2, provider.Invalidate("test")); // per-target fallback keeps one entry per target database
         Assert.Equal(0, provider.Invalidate("test"));
@@ -671,17 +671,17 @@ public sealed class AnonymizationRuleProviderOwnerTests
         var provider = BuildProvider(options, factory);
 
         var testTask = Task.Run(() => provider.IsExcludedAsync(
-            ResolveTarget(options, "test/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
+            ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
         var prodTask = Task.Run(() => provider.IsExcludedAsync(
-            ResolveTarget(options, "prod/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
+            ResolveTarget(options, "prod/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
 
         Assert.True(await testTask);
         Assert.False(await prodTask);
         Assert.Equal(2, factory.TargetConnectionCount); // both owners loaded their own rules
 
         // Alternating calls afterwards keep hitting each owner's own cache entry.
-        Assert.True(await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
-        Assert.False(await provider.IsExcludedAsync(ResolveTarget(options, "prod/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
+        Assert.True(await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
+        Assert.False(await provider.IsExcludedAsync(ResolveTarget(options, "prod/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
         Assert.Equal(2, factory.TargetConnectionCount); // cache reuse, no reload and no cross-owner borrow
     }
 
@@ -701,9 +701,9 @@ public sealed class AnonymizationRuleProviderOwnerTests
 
         // Concurrent first calls: the failing owner must not borrow the successful owner's cache.
         var testTask = Task.Run(() => provider.IsExcludedAsync(
-            ResolveTarget(options, "test/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
+            ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
         var prodTask = Task.Run(() => provider.IsExcludedAsync(
-            ResolveTarget(options, "prod/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
+            ResolveTarget(options, "prod/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
 
         Assert.True(await testTask);
         Assert.False(await prodTask);
@@ -712,8 +712,8 @@ public sealed class AnonymizationRuleProviderOwnerTests
         // owner keeps its cached exemptions.
         for (int round = 0; round < 3; round++)
         {
-            Assert.False(await provider.IsExcludedAsync(ResolveTarget(options, "prod/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
-            Assert.True(await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
+            Assert.False(await provider.IsExcludedAsync(ResolveTarget(options, "prod/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
+            Assert.True(await provider.IsExcludedAsync(ResolveTarget(options, "test/AppDb"), AccessLevel.ReadOnlyAnonymized, string.Empty, "Customers", "Email", TestContext.Current.CancellationToken));
         }
 
         Assert.Contains("prod", factory.TargetAliases); // the failing owner's load was attempted

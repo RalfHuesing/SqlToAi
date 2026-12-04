@@ -27,7 +27,6 @@ public sealed class QueryExecutionServiceAnonymizationTests
         var service = new QueryExecutionService(
             factory,
             new FakeQuerySafetyValidator(
-                new FakeSecurityGuard(true),
                 new FakeAccessLevelProvider(AccessLevel.ReadOnlyAnonymized),
                 new FakeReadOnlyGuard(true)),
             new AnonymizationDependencies(new Anonymizer(Options.Create(options), new TokenVault())),
@@ -51,7 +50,6 @@ public sealed class QueryExecutionServiceAnonymizationTests
         var service = new QueryExecutionService(
             factory,
             new FakeQuerySafetyValidator(
-                new FakeSecurityGuard(true),
                 new FakeAccessLevelProvider(AccessLevel.ReadWriteAnonymized),
                 new FakeReadOnlyGuard(true)),
             new AnonymizationDependencies(new Anonymizer(Options.Create(options), new TokenVault())),
@@ -78,7 +76,6 @@ public sealed class QueryExecutionServiceAnonymizationTests
         var service = new QueryExecutionService(
             factory,
             new FakeQuerySafetyValidator(
-                new FakeSecurityGuard(true),
                 new FakeAccessLevelProvider(AccessLevel.ReadOnlyAnonymized),
                 new FakeReadOnlyGuard(true)),
             new AnonymizationDependencies(new Anonymizer(Options.Create(options), new TokenVault())),
@@ -102,7 +99,6 @@ public sealed class QueryExecutionServiceAnonymizationTests
         var service = new QueryExecutionService(
             factory,
             new FakeQuerySafetyValidator(
-                new FakeSecurityGuard(true),
                 new FakeAccessLevelProvider(AccessLevel.ReadOnly),
                 new FakeReadOnlyGuard(true)),
             new AnonymizationDependencies(new Anonymizer(Options.Create(options), new TokenVault())),
@@ -126,7 +122,6 @@ public sealed class QueryExecutionServiceAnonymizationTests
         var service = new QueryExecutionService(
             factory,
             new FakeQuerySafetyValidator(
-                new FakeSecurityGuard(true),
                 new FakeAccessLevelProvider(AccessLevel.ReadOnlyAnonymized),
                 new FakeReadOnlyGuard(true)),
             new AnonymizationDependencies(new Anonymizer(Options.Create(options), new TokenVault())),
@@ -152,7 +147,6 @@ public sealed class QueryExecutionServiceAnonymizationTests
         var service = new QueryExecutionService(
             factory,
             new FakeQuerySafetyValidator(
-                new FakeSecurityGuard(true),
                 new FakeAccessLevelProvider(accessLevel),
                 new FakeReadOnlyGuard(true)),
             new AnonymizationDependencies(new Anonymizer(Options.Create(options), new TokenVault()), RuleProvider: new AlwaysExcludeRuleProvider()),
@@ -181,7 +175,6 @@ public sealed class QueryExecutionServiceAnonymizationTests
         var service = new QueryExecutionService(
             factory,
             new FakeQuerySafetyValidator(
-                new FakeSecurityGuard(true),
                 new FakeAccessLevelProvider(AccessLevel.ReadOnlyAnonymized),
                 new FakeReadOnlyGuard(true)),
             new AnonymizationDependencies(new Anonymizer(Options.Create(options), new TokenVault()), RuleProvider: ruleProvider),
@@ -219,7 +212,6 @@ public sealed class QueryExecutionServiceAnonymizationTests
         var service = new QueryExecutionService(
             factory,
             new FakeQuerySafetyValidator(
-                new FakeSecurityGuard(true),
                 new FakeAccessLevelProvider(AccessLevel.ReadOnlyAnonymized),
                 new FakeReadOnlyGuard(true)),
             new AnonymizationDependencies(new Anonymizer(Options.Create(options), new TokenVault()), RuleProvider: ruleProvider),
@@ -249,7 +241,6 @@ public sealed class QueryExecutionServiceAnonymizationTests
         var service = new QueryExecutionService(
             factory,
             new FakeQuerySafetyValidator(
-                new FakeSecurityGuard(true),
                 new FakeAccessLevelProvider(AccessLevel.ReadOnlyAnonymized),
                 new FakeReadOnlyGuard(true)),
             new AnonymizationDependencies(new Anonymizer(Options.Create(options), new TokenVault()), RuleProvider: ruleProvider),
@@ -273,7 +264,6 @@ public sealed class QueryExecutionServiceAnonymizationTests
             ColumnName: "FullName",
             Origin: new MockSchemaOrigin(BaseTableName: "FakeConsultants", BaseColumnName: "SSN", BaseSchemaName: "dbo")));
         var validator = new FakeQuerySafetyValidator(
-            new FakeSecurityGuard(true),
             new FakeAccessLevelProvider(AccessLevel.ReadOnlyAnonymized),
             new FakeReadOnlyGuard(true));
         var queryService = new QueryExecutionService(
@@ -307,7 +297,6 @@ public sealed class QueryExecutionServiceAnonymizationTests
             ColumnName: "FullName",
             Origin: new MockSchemaOrigin(BaseTableName: "FakeConsultants", BaseColumnName: "SSN", BaseSchemaName: "dbo")));
         var validator = new FakeQuerySafetyValidator(
-            new FakeSecurityGuard(true),
             new FakeAccessLevelProvider(AccessLevel.ReadOnlyAnonymized),
             new FakeReadOnlyGuard(true));
         var queryService = new QueryExecutionService(
@@ -352,7 +341,6 @@ public sealed class QueryExecutionServiceAnonymizationTests
         var service = new QueryExecutionService(
             factory,
             new FakeQuerySafetyValidator(
-                new FakeSecurityGuard(true),
                 new FakeAccessLevelProvider(accessLevel),
                 new FakeReadOnlyGuard(true)),
             new AnonymizationDependencies(anonymizer, TokenResolver: resolver),
@@ -460,7 +448,6 @@ public sealed class QueryExecutionServiceAnonymizationTests
         var service = new QueryExecutionService(
             factory,
             new FakeQuerySafetyValidator(
-                new FakeSecurityGuard(true),
                 new FakeAccessLevelProvider(AccessLevel.ReadOnly), // plain ReadOnly, not anonymized
                 new FakeReadOnlyGuard(true)),
             new AnonymizationDependencies(anonymizer, TokenResolver: resolver),
@@ -516,7 +503,6 @@ public sealed class QueryExecutionServiceAnonymizationTests
         var service = new QueryExecutionService(
             factory,
             new FakeQuerySafetyValidator(
-                new FakeSecurityGuard(true),
                 new FakeAccessLevelProvider(AccessLevel.ReadOnlyAnonymized),
                 new FakeReadOnlyGuard(true)),
             new AnonymizationDependencies(new Anonymizer(Options.Create(options), new TokenVault())),
@@ -539,7 +525,6 @@ public sealed class QueryExecutionServiceAnonymizationTests
         var service = new QueryExecutionService(
             factory,
             new FakeQuerySafetyValidator(
-                new FakeSecurityGuard(true),
                 new FakeAccessLevelProvider(accessLevel),
                 new FakeReadOnlyGuard(true)),
             new AnonymizationDependencies(new Anonymizer(Options.Create(options), new TokenVault())),
@@ -564,7 +549,6 @@ public sealed class QueryExecutionServiceAnonymizationTests
         var service = new QueryExecutionService(
             factory,
             new FakeQuerySafetyValidator(
-                new FakeSecurityGuard(true),
                 new FakeAccessLevelProvider(AccessLevel.ReadOnlyAnonymized),
                 new FakeReadOnlyGuard(true)),
             new AnonymizationDependencies(new Anonymizer(Options.Create(options), new TokenVault())),

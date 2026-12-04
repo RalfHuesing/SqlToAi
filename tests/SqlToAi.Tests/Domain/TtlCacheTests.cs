@@ -211,4 +211,57 @@ public sealed class TtlCacheTests
         Assert.Equal("alpha", aAgain);
         Assert.Equal(ExpectedKeysAThenB, requestedKeys);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetOrLoadAsync_ShouldNotStoreTheResult_WhenTheCacheWasInvalidatedDuringTheLoad(bool clearAll)
+    {
+        var cache = new TtlCache<string, int>();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int loaderCalls = 0;
+
+        async Task<int> Loader(CancellationToken token)
+        {
+            int call = Interlocked.Increment(ref loaderCalls);
+            started.TrySetResult();
+            if (call == 1)
+            {
+                await release.Task.WaitAsync(token);
+            }
+
+            return call;
+        }
+
+        var inFlight = cache.GetOrLoadAsync("key", Loader, TimeSpan.FromMinutes(5), TestContext.Current.CancellationToken);
+        await started.Task;
+        if (clearAll)
+        {
+            cache.Clear();
+        }
+        else
+        {
+            cache.RemoveWhere(key => key == "unrelated");
+        }
+
+        release.SetResult();
+
+        Assert.Equal(1, await inFlight);
+        Assert.False(cache.TryGetValue("key", out _));
+        Assert.Equal(2, await cache.GetOrLoadAsync("key", Loader, TimeSpan.FromMinutes(5), TestContext.Current.CancellationToken));
+        Assert.Equal(2, loaderCalls);
+    }
+
+    [Fact]
+    public async Task GetOrLoadAsync_ShouldStoreTheResult_WhenNothingWasInvalidatedDuringTheLoad()
+    {
+        var cache = new TtlCache<string, int>();
+
+        int value = await cache.GetOrLoadAsync("key", _ => Task.FromResult(7), TimeSpan.FromMinutes(5), TestContext.Current.CancellationToken);
+
+        Assert.Equal(7, value);
+        Assert.True(cache.TryGetValue("key", out int cached));
+        Assert.Equal(7, cached);
+    }
 }

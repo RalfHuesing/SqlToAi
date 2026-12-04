@@ -20,7 +20,7 @@ public sealed class QuerySafetyValidatorTests
         bool isAllowed = true,
         AccessLevel accessLevel = AccessLevel.ReadOnly) =>
         new QuerySafetyValidator(
-            new FakeSecurityGuard(isAllowed).Apply(new FakeAccessLevelProvider(accessLevel)),
+            new FakeAccessLevelProvider(isAllowed ? accessLevel : AccessLevel.None),
             new ReadOnlyGuard());
 
     // -------------------------------------------------------------------------

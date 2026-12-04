@@ -31,7 +31,7 @@ public sealed class SqlLevelDatabaseSourceTests
         new(connection => new FakeDbCommand(connection, new FakeDbCommandHandlers(ExecuteReader: command =>
         {
             commands.Add(command.CommandText);
-            return new FakeDbDataReader(["name", "IsSysAdmin"], rows);
+            return new FakeDbDataReader(["name", "IsServerAdmin"], rows);
         })), options);
 
     private static SqlLevelDatabaseSource CreateSource(IDatabaseConnectionFactory factory) =>
@@ -47,22 +47,42 @@ public sealed class SqlLevelDatabaseSourceTests
         var databases = await CreateSource(factory).LoadAsync("alpha", AccessLevel.ReadOnly, Token);
 
         Assert.Equal(["AppDb", "Archive"], databases.Names);
-        Assert.False(databases.IsSysAdmin);
+        Assert.False(databases.IsServerAdmin);
         Assert.Equal([("alpha", AccessLevel.ReadOnly)], factory.CatalogRequests);
         Assert.Equal(SqlLevelDatabaseSource.DiscoverySql, Assert.Single(commands));
         Assert.Contains("HAS_DBACCESS", SqlLevelDatabaseSource.DiscoverySql);
         Assert.Equal(1, connection.OpenCount);
     }
 
+    [Theory]
+    [InlineData(30)]
+    [InlineData(7)]
+    public async Task LoadAsync_ShouldRunTheDiscoveryQueryWithTheConfiguredCommandTimeout(int seconds)
+    {
+        int? observed = null;
+        using var connection = new FakeDbConnection(owner => new FakeDbCommand(owner, new FakeDbCommandHandlers(ExecuteReader: command =>
+        {
+            observed = command.CommandTimeout;
+            return new FakeDbDataReader(["name", "IsServerAdmin"], [["AppDb", 0]]);
+        })));
+        var factory = new RecordingFactory(_ => Result<DbConnection>.Success(connection));
+        var options = new SqlToAiOptions();
+        options.Discovery.CommandTimeoutSeconds = seconds;
+
+        await new SqlLevelDatabaseSource(factory, Options.Create(options)).LoadAsync("alpha", AccessLevel.ReadOnly, Token);
+
+        Assert.Equal(seconds, observed);
+    }
+
     [Fact]
-    public async Task LoadAsync_ShouldReportASysAdminLogin()
+    public async Task LoadAsync_ShouldReportAServerAdminLogin()
     {
         using var connection = CreateConnection([], [["AppDb", 1], ["Other", 1]]);
         var factory = new RecordingFactory(_ => Result<DbConnection>.Success(connection));
 
         var databases = await CreateSource(factory).LoadAsync("alpha", AccessLevel.ReadWrite, Token);
 
-        Assert.True(databases.IsSysAdmin);
+        Assert.True(databases.IsServerAdmin);
         Assert.Equal(2, databases.Names.Count);
     }
 
@@ -75,7 +95,7 @@ public sealed class SqlLevelDatabaseSourceTests
         var databases = await CreateSource(factory).LoadAsync("alpha", AccessLevel.SchemaOnly, Token);
 
         Assert.Empty(databases.Names);
-        Assert.False(databases.IsSysAdmin);
+        Assert.False(databases.IsServerAdmin);
     }
 
     [Fact]

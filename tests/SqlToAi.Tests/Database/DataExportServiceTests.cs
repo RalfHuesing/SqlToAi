@@ -378,10 +378,9 @@ public sealed class DataExportServiceTests
             connectionFactory = mockFactory;
         }
 
-        var securityGuard = new FakeSecurityGuard(isAllowed);
-        var accessLevelProvider = new FakeAccessLevelProvider(accessLevel);
+        var accessLevelProvider = new FakeAccessLevelProvider(isAllowed ? accessLevel : AccessLevel.None);
         var readOnlyGuard = new ReadOnlyGuard();
-        var querySafetyValidator = new QuerySafetyValidator(securityGuard.Apply(accessLevelProvider), readOnlyGuard);
+        var querySafetyValidator = new QuerySafetyValidator(accessLevelProvider, readOnlyGuard);
 
         anonymizer ??= new Anonymizer(Options.Create(options), new TokenVault());
         var anonymizationDeps = new AnonymizationDependencies(anonymizer, ruleProvider, tokenResolver);

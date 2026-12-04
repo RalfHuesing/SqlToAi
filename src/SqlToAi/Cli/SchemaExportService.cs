@@ -53,9 +53,14 @@ internal sealed class SchemaExportService(ISchemaService schema, IOptions<SqlToA
             if (resolved.IsFailure) return Failure(resolved.Error);
             DatabaseTargetContext target = resolved.Value;
             databaseLabel = target.QualifiedName;
+            // The access is resolved once: every object of this export runs at the same level and login.
+            var verification = await schema.VerifyTargetAsync(target, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (verification.IsFailure) return Failure(verification.Error);
+            VerifiedSchemaTarget verified = verification.Value;
             var discovery = scope == SchemaExportScope.All
-                ? await schema.GetExportObjectsAsync(target, cancellationToken)
-                : await schema.GetSelectedExportObjectsAsync(target, names.Value, cancellationToken);
+                ? await schema.GetExportObjectsAsync(verified, cancellationToken)
+                : await schema.GetSelectedExportObjectsAsync(verified, names.Value, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (discovery.IsFailure) return Failure(discovery.Error);
             var objects = discovery.Value;
@@ -68,7 +73,7 @@ internal sealed class SchemaExportService(ISchemaService schema, IOptions<SqlToA
                 foreach (SchemaObject item in objects)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var document = await ComposeAsync(target, item, paths, renderingContext, cancellationToken);
+                    var document = await ComposeAsync(verified, item, paths, renderingContext, cancellationToken);
                     cancellationToken.ThrowIfCancellationRequested();
                     if (document.IsFailure) return Failure(document.Error);
                     await WriteAsync(root, paths[item.Identity], document.Value, () => createdOutput = true, cancellationToken);
@@ -114,7 +119,7 @@ internal sealed class SchemaExportService(ISchemaService schema, IOptions<SqlToA
         }
     }
 
-    private async Task<Result<string>> ComposeAsync(DatabaseTargetContext target, SchemaObject item,
+    private async Task<Result<string>> ComposeAsync(VerifiedSchemaTarget target, SchemaObject item,
         IReadOnlyDictionary<SchemaObjectIdentity, string> paths, SchemaRenderingContext renderingContext, CancellationToken cancellationToken)
     {
         var identity = item.Identity;

@@ -6,6 +6,7 @@ using SqlToAi.Configuration;
 using SqlToAi.Cli;
 using SqlToAi.Database;
 using SqlToAi.Domain;
+using SqlToAi.Security;
 
 namespace SqlToAi.Mcp;
 
@@ -83,15 +84,13 @@ internal sealed class ToolDispatcher : IToolDispatcher
                     list => JsonSerializer.Serialize(list, typeof(IReadOnlyList<string>), McpJsonContext.Default)),
 
             [McpConstants.ToolListDatabases] = (paramsObj, ct) =>
-                CallAsync(() => _schemaService.ListDatabasesAsync(
-                    Require(paramsObj, McpConstants.ArgServer), ct),
-                    list => JsonSerializer.Serialize(list, typeof(IReadOnlyList<string>), McpJsonContext.Default)),
+                CallListingAsync(() => _schemaService.ListDatabasesAsync(
+                    Require(paramsObj, McpConstants.ArgServer), ct)),
 
             [McpConstants.ToolSearchDatabases] = (paramsObj, ct) =>
-                CallAsync(() => _schemaService.SearchDatabasesAsync(
+                CallListingAsync(() => _schemaService.SearchDatabasesAsync(
                     Require(paramsObj, McpConstants.ArgServer),
-                    Require(paramsObj, McpConstants.ArgSearchTerm), ct),
-                    list => JsonSerializer.Serialize(list, typeof(IReadOnlyList<string>), McpJsonContext.Default)),
+                    Require(paramsObj, McpConstants.ArgSearchTerm), ct)),
 
             [McpConstants.ToolGetEnvironment] = (paramsObj, ct) =>
                 CallAsync(() => _environmentService.GetEnvironmentAsync(GetDb(paramsObj), ct),
@@ -354,6 +353,36 @@ internal sealed class ToolDispatcher : IToolDispatcher
             : result.Value?.ToString() ?? string.Empty;
 
         return ToolCallResult.Success(text);
+    }
+
+    // The JSON list keeps its shape; a note about an incomplete or empty list is a separate text block after it.
+    private static async Task<ToolCallResult> CallListingAsync(Func<Task<Result<DatabaseListing>>> action)
+    {
+        Result<DatabaseListing> result;
+        try
+        {
+            result = await action();
+        }
+        catch (ArgumentException ex)
+        {
+            return ToolCallResult.Failure(SqlToAiError.InvalidParametersCode, ex.Message);
+        }
+
+        if (result.IsFailure)
+        {
+            return ToolCallResult.Failure(result.Error.Code, result.Error.Message);
+        }
+
+        var content = new List<ToolContent>
+        {
+            new() { Type = "text", Text = JsonSerializer.Serialize(result.Value.Names, typeof(IReadOnlyList<string>), McpJsonContext.Default) }
+        };
+        if (result.Value.Note is { } note)
+        {
+            content.Add(new ToolContent { Type = "text", Text = note });
+        }
+
+        return new ToolCallResult { Content = content, IsError = false };
     }
 
     private async Task<ToolCallResult> GetSchemaAsync(ToolCallParams call, CancellationToken ct)

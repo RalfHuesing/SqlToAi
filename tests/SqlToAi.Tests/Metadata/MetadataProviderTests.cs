@@ -45,8 +45,8 @@ public sealed class MetadataProviderTests
         options.Servers[ServerAlias].MetadataProvider.CommandTimeoutSeconds = timeout;
         var provider = new MetadataProvider(new DummyConnectionFactory(connection), Options.Create(options), NullLogger<MetadataProvider>.Instance);
 
-        Assert.Equal("table description", await provider.GetTableDescriptionAsync(Target, "dbo.Table", TestContext.Current.CancellationToken));
-        Assert.Equal("column description", (await provider.GetColumnDescriptionsAsync(Target, "dbo.Table", TestContext.Current.CancellationToken))["Value"]);
+        Assert.Equal("table description", await provider.GetTableDescriptionAsync(Target, AccessLevel.ReadOnly, "dbo.Table", TestContext.Current.CancellationToken));
+        Assert.Equal("column description", (await provider.GetColumnDescriptionsAsync(Target, AccessLevel.ReadOnly, "dbo.Table", TestContext.Current.CancellationToken))["Value"]);
         Assert.Equal(2, commands.Count);
         Assert.All(commands, command => Assert.Equal(timeout, command.CommandTimeout));
     }
@@ -66,7 +66,7 @@ public sealed class MetadataProviderTests
         options.Servers[ServerAlias].MetadataProvider.ColumnMetadataQuery = "SELECT custom aliases";
         var provider = new MetadataProvider(new DummyConnectionFactory(connection), Options.Create(options), NullLogger<MetadataProvider>.Instance);
 
-        var descriptions = await provider.GetColumnDescriptionsAsync(Target, "dbo.Table", TestContext.Current.CancellationToken);
+        var descriptions = await provider.GetColumnDescriptionsAsync(Target, AccessLevel.ReadOnly, "dbo.Table", TestContext.Current.CancellationToken);
         if (omitDescriptionAlias)
         {
             Assert.Empty(descriptions);
@@ -98,11 +98,11 @@ public sealed class MetadataProviderTests
 
         if (lookup == "table")
         {
-            Assert.Null(await provider.GetTableDescriptionAsync(Target, "dbo.Customers", TestContext.Current.CancellationToken));
+            Assert.Null(await provider.GetTableDescriptionAsync(Target, AccessLevel.ReadOnly, "dbo.Customers", TestContext.Current.CancellationToken));
         }
         else
         {
-            Assert.Empty(await provider.GetColumnDescriptionsAsync(Target, "dbo.Customers", TestContext.Current.CancellationToken));
+            Assert.Empty(await provider.GetColumnDescriptionsAsync(Target, AccessLevel.ReadOnly, "dbo.Customers", TestContext.Current.CancellationToken));
         }
 
         Assert.Equal(1, factory.ConnectionCreatedCount);
@@ -147,11 +147,11 @@ public sealed class MetadataProviderTests
 
         if (lookup == "table")
         {
-            Assert.Null(await provider.GetTableDescriptionAsync(Target, "dbo.Customers", TestContext.Current.CancellationToken));
+            Assert.Null(await provider.GetTableDescriptionAsync(Target, AccessLevel.ReadOnly, "dbo.Customers", TestContext.Current.CancellationToken));
         }
         else
         {
-            Assert.Empty(await provider.GetColumnDescriptionsAsync(Target, "dbo.Customers", TestContext.Current.CancellationToken));
+            Assert.Empty(await provider.GetColumnDescriptionsAsync(Target, AccessLevel.ReadOnly, "dbo.Customers", TestContext.Current.CancellationToken));
         }
         await accepted.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
@@ -177,7 +177,7 @@ public sealed class MetadataProviderTests
         var provider = new MetadataProvider(mockFactory, Options.Create(options), NullLogger<MetadataProvider>.Instance);
 
         // Act
-        var desc = await provider.GetTableDescriptionAsync(TestDbTarget, "dbo.Customers", TestContext.Current.CancellationToken);
+        var desc = await provider.GetTableDescriptionAsync(TestDbTarget, AccessLevel.ReadOnly, "dbo.Customers", TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Null(desc);
@@ -196,7 +196,7 @@ public sealed class MetadataProviderTests
         var provider = new MetadataProvider(mockFactory, Options.Create(options), NullLogger<MetadataProvider>.Instance);
 
         // Act
-        var desc = await provider.GetTableDescriptionAsync(TestDbTarget, "dbo.Customers", TestContext.Current.CancellationToken);
+        var desc = await provider.GetTableDescriptionAsync(TestDbTarget, AccessLevel.ReadOnly, "dbo.Customers", TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal("Test Table Description", desc);
@@ -220,7 +220,7 @@ public sealed class MetadataProviderTests
         var provider = new MetadataProvider(mockFactory, Options.Create(options), NullLogger<MetadataProvider>.Instance);
 
         // Act
-        var result = await provider.GetColumnDescriptionsAsync(TestDbTarget, "dbo.Customers", TestContext.Current.CancellationToken);
+        var result = await provider.GetColumnDescriptionsAsync(TestDbTarget, AccessLevel.ReadOnly, "dbo.Customers", TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(2, result.Count);
@@ -263,7 +263,7 @@ public sealed class MetadataProviderTests
         LastTableNameParameter = null;
 
         // Act
-        var desc = await provider.GetTableDescriptionAsync(TestDbTarget, "dbo.Customers", TestContext.Current.CancellationToken);
+        var desc = await provider.GetTableDescriptionAsync(TestDbTarget, AccessLevel.ReadOnly, "dbo.Customers", TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal("Metadata description", desc);
@@ -285,7 +285,7 @@ public sealed class MetadataProviderTests
         LastTableNameParameter = null;
 
         // Act
-        var result = await provider.GetColumnDescriptionsAsync(TestDbTarget, "dbo.Customers", TestContext.Current.CancellationToken);
+        var result = await provider.GetColumnDescriptionsAsync(TestDbTarget, AccessLevel.ReadOnly, "dbo.Customers", TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Single(result);

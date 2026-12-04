@@ -6,7 +6,7 @@ public interface IShowplanExecutionService
 {
     Task<Result<string>> ExecuteShowplanAsync(
         DatabaseTargetContext target,
-        AccessLevel accessLevel,
+        AccessLevel loginLevel,
         string query,
         object? parameters = null,
         CancellationToken cancellationToken = default);

@@ -134,12 +134,12 @@ internal sealed class TargetRuleProvider : IAnonymizationRuleProvider
 
     public List<AccessLevel> Levels { get { lock (_gate) { return [.. _levels]; } } }
 
-    public Task<bool> IsExcludedAsync(DatabaseTargetContext target, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default, AccessLevel accessLevel = AccessLevel.None)
+    public Task<bool> IsExcludedAsync(DatabaseTargetContext target, AccessLevel loginLevel, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default)
     {
         lock (_gate)
         {
             _owners.Add(target.QualifiedName);
-            _levels.Add(accessLevel);
+            _levels.Add(loginLevel);
         }
         return Task.FromResult(
             target.QualifiedName == TestConstants.QualifiedDatabaseName
@@ -153,6 +153,6 @@ internal sealed class GrantsAccessLevelProvider(SqlToAiOptions options) : IAcces
 {
     private readonly AccessLevelProvider _inner = TestAccess.Provider(options);
 
-    public Task<Result<AccessLevel>> GetTargetAccessLevelAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default) =>
-        _inner.GetTargetAccessLevelAsync(target, cancellationToken);
+    public Task<Result<TargetAccess>> GetTargetAccessAsync(DatabaseTargetContext target, CancellationToken cancellationToken = default) =>
+        _inner.GetTargetAccessAsync(target, cancellationToken);
 }

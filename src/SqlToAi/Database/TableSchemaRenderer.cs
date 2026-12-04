@@ -30,7 +30,7 @@ internal sealed class TableSchemaRenderer
     public async Task<string> GetTableSchemaMarkdownAsync(
         DbConnection connection,
         DatabaseTargetContext target,
-        AccessLevel accessLevel,
+        TargetAccess access,
         string tableName,
         CancellationToken cancellationToken,
         SchemaRenderingContext? context = null,
@@ -70,12 +70,12 @@ internal sealed class TableSchemaRenderer
         if (context is null)
         {
             tableDesc = interactiveIdentity is null
-                ? await _metadataProvider.GetTableDescriptionAsync(target, tableName, cancellationToken, accessLevel)
-                : await _metadataProvider.GetTableDescriptionAsync(target, interactiveIdentity, cancellationToken, accessLevel);
+                ? await _metadataProvider.GetTableDescriptionAsync(target, access.LoginLevel, tableName, cancellationToken)
+                : await _metadataProvider.GetTableDescriptionAsync(target, access.LoginLevel, interactiveIdentity, cancellationToken);
             columnDescs = interactiveIdentity is null
-                ? await _metadataProvider.GetColumnDescriptionsAsync(target, tableName, cancellationToken, accessLevel)
-                : await _metadataProvider.GetColumnDescriptionsAsync(target, interactiveIdentity, cancellationToken, accessLevel);
-            anonymizedFlags = await ResolveAnonymizedFlagsAsync(target, accessLevel, tableName, columns, cancellationToken, interactiveIdentity);
+                ? await _metadataProvider.GetColumnDescriptionsAsync(target, access.LoginLevel, tableName, cancellationToken)
+                : await _metadataProvider.GetColumnDescriptionsAsync(target, access.LoginLevel, interactiveIdentity, cancellationToken);
+            anonymizedFlags = await ResolveAnonymizedFlagsAsync(target, access, tableName, columns, cancellationToken, interactiveIdentity);
         }
 
         var triggers = (await QueryTriggersAsync(connection, tableName, cancellationToken)).ToList();
@@ -110,28 +110,28 @@ internal sealed class TableSchemaRenderer
     }
 
     private async Task<IReadOnlyDictionary<string, ColumnAnonymizationState>> ResolveAnonymizedFlagsAsync(
-        DatabaseTargetContext target, AccessLevel accessLevel, string tableName, IEnumerable<ColumnRow> columns, CancellationToken cancellationToken, SchemaObjectIdentity? identity)
+        DatabaseTargetContext target, TargetAccess access, string tableName, IEnumerable<ColumnRow> columns, CancellationToken cancellationToken, SchemaObjectIdentity? identity)
     {
         var flags = new Dictionary<string, ColumnAnonymizationState>(StringComparer.OrdinalIgnoreCase);
         foreach (var col in columns)
         {
-            flags[col.ColumnName] = await ResolveColumnStateAsync(target, accessLevel, tableName, col, cancellationToken, identity);
+            flags[col.ColumnName] = await ResolveColumnStateAsync(target, access, tableName, col, cancellationToken, identity);
         }
         return flags;
     }
 
     private async Task<ColumnAnonymizationState> ResolveColumnStateAsync(
-        DatabaseTargetContext target, AccessLevel accessLevel, string tableName, ColumnRow col, CancellationToken cancellationToken, SchemaObjectIdentity? identity)
+        DatabaseTargetContext target, TargetAccess access, string tableName, ColumnRow col, CancellationToken cancellationToken, SchemaObjectIdentity? identity)
     {
-        if (!accessLevel.RequiresAnonymization())
+        if (!access.Level.RequiresAnonymization())
         {
             return ColumnAnonymizationState.None;
         }
 
         bool willAnonymize = AnonymizableSqlTypes.Contains(col.DataType)
             && (identity is null
-                ? await _policyResolver.WillAnonymizeAsync(target, accessLevel, tableName, col.ColumnName, cancellationToken)
-                : await _policyResolver.WillAnonymizeAsync(target, accessLevel, identity, col.ColumnName, cancellationToken));
+                ? await _policyResolver.WillAnonymizeAsync(target, access, tableName, col.ColumnName, cancellationToken)
+                : await _policyResolver.WillAnonymizeAsync(target, access, identity, col.ColumnName, cancellationToken));
         if (!willAnonymize)
         {
             return ColumnAnonymizationState.None;
