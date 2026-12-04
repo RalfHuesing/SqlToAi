@@ -33,7 +33,7 @@ internal static class SecondaryConnectionBuilder
         // An explicit provider Database is a raw database name and is preserved exactly, including
         // significant whitespace (" " is a real raw name); only null or empty means it was omitted.
         // A supplied name is never silently rerouted to another source, and on a dedicated server
-        // any non-empty explicit database satisfies the dedicated requirement (concept Must 8).
+        // any non-empty explicit database satisfies the dedicated requirement.
         bool hasExplicitDatabase = !string.IsNullOrEmpty(provider.Database);
 
         if (string.IsNullOrWhiteSpace(provider.Server))

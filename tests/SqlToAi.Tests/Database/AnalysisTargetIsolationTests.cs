@@ -130,7 +130,7 @@ public sealed class AnalysisTargetIsolationTests
     }
 
     [Fact]
-    public async Task Analysis_RejectsTargetBlockedByStaticWhitelistBeforeConnecting()
+    public async Task Analysis_RejectsUngrantedTargetBeforeConnecting()
     {
         var (services, factory) = CreateServices();
 

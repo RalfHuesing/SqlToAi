@@ -131,7 +131,7 @@ public sealed class SchemaServiceTargetIsolationTests
     }
 
     [Fact]
-    public async Task SchemaService_RejectsTargetBlockedByStaticWhitelistBeforeConnecting()
+    public async Task SchemaService_RejectsUngrantedTargetBeforeConnecting()
     {
         var (service, factory) = CreateService();
 

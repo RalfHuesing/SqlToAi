@@ -264,7 +264,7 @@ public sealed class ComposedTargetIsolationTests
     }
 
     [Fact]
-    public void SdkToolRegistrations_ExposesExactTwentyTwoTools()
+    public void SdkToolRegistrations_ExposesAllRegistryTools()
     {
         var dispatcher = ToolDispatcherTestHelper.BuildDispatcher();
         var toolCollection = SqlMcpToolRegistrations.BuildToolCollection(dispatcher);

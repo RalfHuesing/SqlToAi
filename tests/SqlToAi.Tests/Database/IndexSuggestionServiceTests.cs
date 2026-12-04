@@ -69,7 +69,7 @@ public sealed class IndexSuggestionServiceTests
     }
 
     [Fact]
-    public async Task SuggestIndexesAsync_DatabaseNotInWhitelist_ReturnsSafetyCheckFailedError()
+    public async Task SuggestIndexesAsync_UngrantedDatabase_ReturnsSafetyCheckFailedError()
     {
         var service = BuildService(isAllowed: false);
         var result = await service.SuggestIndexesAsync(new IndexSuggestionArgs(TestConstants.QualifiedDatabaseName), TestContext.Current.CancellationToken);
